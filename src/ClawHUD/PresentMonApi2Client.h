@@ -28,6 +28,7 @@ struct PresentMonApi2InitStatus
 };
 
 const char* PresentMonApi2InitFailureName(PresentMonApi2InitFailure failure) noexcept;
+const char* PresentMonApi2StatusName(PM_STATUS status) noexcept;
 std::filesystem::path PresentMonApi2AppLocalLoaderPath(
     const std::filesystem::path& modulePath);
 
@@ -54,23 +55,23 @@ class PresentMonApi2Client
 {
 public:
     PresentMonApi2Client() = default;
-    ~PresentMonApi2Client();
+    virtual ~PresentMonApi2Client();
 
     PresentMonApi2Client(const PresentMonApi2Client&) = delete;
     PresentMonApi2Client& operator=(const PresentMonApi2Client&) = delete;
 
-    bool Initialize();
-    void Shutdown() noexcept;
+    virtual bool Initialize();
+    virtual void Shutdown() noexcept;
     bool Initialized() const noexcept { return initialized_; }
 
     const std::filesystem::path& LoaderPath() const noexcept { return loaderPath_; }
-    DWORD LoaderError() const noexcept { return loaderError_; }
+    virtual DWORD LoaderError() const noexcept { return loaderError_; }
     const PM_VERSION& ApiVersion() const noexcept { return version_; }
-    const PresentMonApi2InitStatus& InitStatus() const noexcept { return initStatus_; }
+    virtual const PresentMonApi2InitStatus& InitStatus() const noexcept { return initStatus_; }
 
-    PM_STATUS OpenSession();
-    void CloseSession() noexcept;
-    bool SessionOpen() const noexcept { return session_ != nullptr; }
+    virtual PM_STATUS OpenSession();
+    virtual void CloseSession() noexcept;
+    virtual bool SessionOpen() const noexcept { return session_ != nullptr; }
 
     // Reference counted per PID: multiple production consumers (FPS telemetry,
     // game-render frame verification) can independently hold the same target
@@ -79,8 +80,8 @@ public:
     // 0->1 and 1->0 transitions.
     virtual PM_STATUS StartTrackingProcess(std::uint32_t processId);
     virtual PM_STATUS StopTrackingProcess(std::uint32_t processId);
-    PM_STATUS GetIntrospectionRoot(const PM_INTROSPECTION_ROOT** root);
-    PM_STATUS FreeIntrospectionRoot(const PM_INTROSPECTION_ROOT* root);
+    virtual PM_STATUS GetIntrospectionRoot(const PM_INTROSPECTION_ROOT** root);
+    virtual PM_STATUS FreeIntrospectionRoot(const PM_INTROSPECTION_ROOT* root);
     virtual PM_STATUS SetTelemetryPollingPeriod(std::uint32_t reserved,
         std::uint32_t periodMs);
     PM_STATUS SetEtwFlushPeriod(std::uint32_t periodMs);
@@ -113,4 +114,32 @@ private:
     ProcessTrackingRefCounts trackingRefs_;
     bool initialized_{};
 };
+
+enum class PresentMonApi2ProbeFailure
+{
+    None,
+    Initialize,
+    OpenSession,
+    NullSession,
+    GetIntrospectionRoot,
+    NullIntrospectionRoot,
+    FreeIntrospectionRoot,
+};
+
+struct PresentMonApi2ProbeResult
+{
+    PresentMonApi2ProbeFailure failure{ PresentMonApi2ProbeFailure::None };
+    PresentMonApi2InitStatus initStatus{};
+    std::filesystem::path loaderPath;
+    PM_STATUS openSessionStatus{ PM_STATUS_SUCCESS };
+    PM_STATUS introspectionStatus{ PM_STATUS_SUCCESS };
+    PM_STATUS freeIntrospectionStatus{ PM_STATUS_SUCCESS };
+    bool sessionReturned{};
+    bool introspectionRootReturned{};
+};
+
+// Proves that the app-local API2 loader can open a live shared-service session
+// and acquire/free introspection. Always shuts down the temporary client.
+PresentMonApi2ProbeResult ProbePresentMonApi2Session(
+    PresentMonApi2Client& client) noexcept;
 }

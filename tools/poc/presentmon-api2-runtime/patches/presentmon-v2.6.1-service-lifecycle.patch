@@ -1,0 +1,44 @@
+diff --git a/IntelPresentMon/PMInstallerLib/Library.wxs b/IntelPresentMon/PMInstallerLib/Library.wxs
+index dcc0d17..1bb8b64 100644
+--- a/IntelPresentMon/PMInstallerLib/Library.wxs
++++ b/IntelPresentMon/PMInstallerLib/Library.wxs
+@@ -28,11 +28,12 @@
+                         Type="ownProcess"
+                         ErrorControl="normal"
+                         Vital="no" />
+-        <!-- Remove on uninstall; startup is handled by a non-fatal hidden custom action below. -->
+         <ServiceControl Id="SharedPresentMonServiceControl"
+                         Name="PresentMonSharedService"
++                        Start="install"
++                        Stop="both"
+                         Remove="uninstall"
+-                        Wait="no" />
++                        Wait="yes" />
+       </Component>
+ 
+       <!-- PresentMonAPI2.dll -->
+@@ -66,24 +66,4 @@
+ 
+     </DirectoryRef>
+ 
+-    <!-- Start without a console window. Consumers may ship this module as one optional
+-         telemetry provider among many, so a start failure must not fail their install.
+-         [%SystemRoot] is used instead of [SystemFolder] because merge modules modularize
+-         directory ids inside formatted strings. -->
+-    <CustomAction Id="SetTryStartSharedService"
+-                  Property="TryStartSharedService"
+-                  Value='&quot;[%SystemRoot]\System32\sc.exe&quot; start PresentMonSharedService'
+-                  Execute="immediate" />
+-    <CustomAction Id="TryStartSharedService"
+-                  BinaryKey="WixCA"
+-                  DllEntry="WixQuietExec"
+-                  Execute="deferred"
+-                  Impersonate="no"
+-                  Return="ignore" />
+-
+-    <InstallExecuteSequence>
+-        <Custom Action="SetTryStartSharedService" Before="TryStartSharedService">$pmon_shared_service_component=3</Custom>
+-        <Custom Action="TryStartSharedService" After="StartServices">$pmon_shared_service_component=3</Custom>
+-    </InstallExecuteSequence>
+-
+     <!-- Group that consumers reference -->

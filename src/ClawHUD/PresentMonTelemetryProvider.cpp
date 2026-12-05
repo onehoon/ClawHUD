@@ -25,6 +25,13 @@ void PresentMonProcessLease::Release() noexcept
 
 namespace
 {
+std::wstring ApiStatusText(PM_STATUS status)
+{
+    const char* name = PresentMonApi2StatusName(status);
+    return std::to_wstring(static_cast<int>(status)) + L" (" +
+        std::wstring(name, name + std::char_traits<char>::length(name)) + L")";
+}
+
 template<class T> const T* Entry(const PM_INTROSPECTION_OBJARRAY* a, size_t i)
 { return !a || !a->pData || i >= a->size ? nullptr : static_cast<const T*>(a->pData[i]); }
 std::string Name(const PM_INTROSPECTION_STRING* s) { return s && s->pData ? s->pData : ""; }
@@ -64,14 +71,57 @@ bool PresentMonTelemetryProvider::Initialize()
     {
         std::scoped_lock lock(apiMutex_);
         ShutdownUnlocked();
-        if (!client_.Initialize() || client_.OpenSession() != PM_STATUS_SUCCESS)
-        { ShutdownUnlocked(); return false; }
+        if (!client_.Initialize())
+        {
+            const auto status = client_.InitStatus();
+            const char* failureName = PresentMonApi2InitFailureName(status.failure);
+            RuntimeLogger::Log(RuntimeLogLevel::Error,
+                L"[PresentMon] provider initialization failed: loader=" +
+                std::wstring(failureName, failureName +
+                    std::char_traits<char>::length(failureName)) +
+                L" path=" + client_.LoaderPath().wstring() +
+                L" win32=" + std::to_wstring(status.win32Error) +
+                (status.failure == PresentMonApi2InitFailure::VersionQueryFailed
+                    ? L" versionStatus=" + ApiStatusText(status.apiStatus) : L"") +
+                (status.missingEndpoint ? L" endpoint=" + std::wstring(
+                    status.missingEndpoint, status.missingEndpoint +
+                    std::char_traits<char>::length(status.missingEndpoint)) : L""));
+            ShutdownUnlocked();
+            return false;
+        }
+        const PM_STATUS openStatus = client_.OpenSession();
+        if (openStatus != PM_STATUS_SUCCESS || !client_.SessionOpen())
+        {
+            RuntimeLogger::Log(RuntimeLogLevel::Error,
+                L"[PresentMon] provider initialization failed: pmOpenSession=" +
+                ApiStatusText(openStatus) + L" session=" +
+                (client_.SessionOpen() ? L"non-null" : L"null"));
+            ShutdownUnlocked();
+            return false;
+        }
         const PM_INTROSPECTION_ROOT* root{};
-        if (client_.GetIntrospectionRoot(&root) != PM_STATUS_SUCCESS || !root)
-        { ShutdownUnlocked(); return false; }
+        const PM_STATUS rootStatus = client_.GetIntrospectionRoot(&root);
+        if (rootStatus != PM_STATUS_SUCCESS || !root)
+        {
+            RuntimeLogger::Log(RuntimeLogLevel::Error,
+                L"[PresentMon] provider initialization failed: pmGetIntrospectionRoot=" +
+                ApiStatusText(rootStatus) + L" root=" +
+                (root ? L"non-null" : L"null"));
+            if (root)
+                client_.FreeIntrospectionRoot(root);
+            ShutdownUnlocked();
+            return false;
+        }
         auto copied = BuildPresentMonTelemetryCapabilities(root);
-        if (client_.FreeIntrospectionRoot(root) != PM_STATUS_SUCCESS)
-        { ShutdownUnlocked(); return false; }
+        const PM_STATUS freeStatus = client_.FreeIntrospectionRoot(root);
+        if (freeStatus != PM_STATUS_SUCCESS)
+        {
+            RuntimeLogger::Log(RuntimeLogLevel::Error,
+                L"[PresentMon] provider initialization failed: pmFreeIntrospectionRoot=" +
+                ApiStatusText(freeStatus));
+            ShutdownUnlocked();
+            return false;
+        }
         capabilities_ = std::move(copied);
         ready_ = true;
         // Apply the official PresentMon UI ETW flush period once for the shared
