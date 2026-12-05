@@ -90,9 +90,29 @@ constexpr InstallerWaitOutcome ClassifyInstallerWait(DWORD waitResult) noexcept
 }
 
 PresentMonRuntimeBootstrapResult EnsurePresentMonRuntime() noexcept;
+constexpr bool IsPresentMonRuntimeInstallationCompatible(
+    const PresentMonRuntimeReadinessEvidence& evidence) noexcept
+{
+    return evidence.serviceRunning && evidence.registryPathPresent &&
+        evidence.middlewareExists && evidence.middlewareNameValid &&
+        evidence.compatible && evidence.versionFloorMet;
+}
+enum class PresentMonRuntimeReadinessAction
+{
+    Install,
+    Ready,
+    FailWithoutInstall,
+};
+constexpr PresentMonRuntimeReadinessAction ClassifyPresentMonRuntimeReadiness(
+    const PresentMonRuntimeReadinessEvidence& evidence,
+    bool liveSessionReady) noexcept
+{
+    if (!IsPresentMonRuntimeInstallationCompatible(evidence))
+        return PresentMonRuntimeReadinessAction::Install;
+    return liveSessionReady ? PresentMonRuntimeReadinessAction::Ready :
+        PresentMonRuntimeReadinessAction::FailWithoutInstall;
+}
 bool IsPresentMonRuntimeReady() noexcept;
-bool IsPresentMonRuntimeReady(
-    const PresentMonRuntimeReadinessEvidence& evidence) noexcept;
 std::filesystem::path PresentMonRuntimeMsiPathForModule(
     const std::filesystem::path& modulePath);
 PresentMonRuntimeMsiExit ClassifyPresentMonRuntimeMsiExit(

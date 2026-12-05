@@ -39,6 +39,7 @@ param(
     [Parameter(Mandatory)] [string]$CurrentMsi,
     [string]$ExpectedPreviousVersion = '2.6.0',
     [string]$ExpectedCurrentVersion = '2.6.1',
+    [string]$ExpectedPreviousMsiSha256 = '72efde8ac2f5f49d52a790d826d7666ca2f9d15e36add483370cc8e6ceeaf90e',
     [string]$NewerCleanup3Msi = ''
 )
 
@@ -70,8 +71,12 @@ function Get-MsiProductVersion([string]$path) {
 
 $previousMsiVersion = Get-MsiProductVersion $previous
 $currentMsiVersion = Get-MsiProductVersion $current
+$previousMsiHash = (Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($previousMsiVersion -ne $ExpectedPreviousVersion) {
     throw "previous MSI version is $previousMsiVersion, expected $ExpectedPreviousVersion"
+}
+if ($previousMsiHash -ne $ExpectedPreviousMsiSha256.ToLowerInvariant()) {
+    throw "previous MSI is not the committed pre-#297 wrapper: SHA-256 $previousMsiHash, expected $ExpectedPreviousMsiSha256"
 }
 if ($currentMsiVersion -ne $ExpectedCurrentVersion) {
     throw "current MSI version is $currentMsiVersion, expected $ExpectedCurrentVersion"
@@ -83,6 +88,32 @@ function Invoke-Msi([string]$path) {
         '/i', ('"' + $path + '"'), '/qn', '/norestart', '/l*v', ('"' + $log + '"'))
     Write-Host "  msiexec /i $([System.IO.Path]::GetFileName($path)) -> exit $($p.ExitCode)  (log: $log)"
     return [pscustomobject]@{ ExitCode = $p.ExitCode; LogPath = $log }
+}
+
+function Assert-MsiCompletedWithoutReboot($result, [string]$operation) {
+    if ($result.ExitCode -eq 3010) {
+        throw "$operation returned 3010 (reboot required); reboot and validate readiness before continuing. This is not an immediate upgrade pass. MSI log: $($result.LogPath)"
+    }
+    if ($result.ExitCode -ne 0) {
+        throw "$operation failed with MSI exit $($result.ExitCode). MSI log: $($result.LogPath)"
+    }
+}
+
+function Assert-ActionOrder([string]$logPath) {
+    $text = Get-Content -LiteralPath $logPath -Raw
+    $stop = [regex]::Match($text, 'Action start \d{2}:\d{2}:\d{2}: StopServices\.')
+    $files = [regex]::Match($text, 'Action start \d{2}:\d{2}:\d{2}: InstallFiles\.')
+    $installService = [regex]::Match($text, 'Action start \d{2}:\d{2}:\d{2}: InstallServices\.')
+    $start = [regex]::Match($text, 'Action start \d{2}:\d{2}:\d{2}: StartServices\.')
+    $removeMatches = [regex]::Matches($text, 'Action start \d{2}:\d{2}:\d{2}: RemoveExistingProducts\.')
+    $remove = if ($removeMatches.Count) { $removeMatches[$removeMatches.Count - 1] } else { $null }
+    if (-not $stop.Success -or -not $files.Success -or -not $installService.Success -or
+        -not $start.Success -or -not $remove -or
+        -not ($stop.Index -lt $files.Index -and $files.Index -lt $installService.Index -and
+            $installService.Index -lt $start.Index -and $start.Index -lt $remove.Index)) {
+        throw "MSI log does not show StopServices < InstallFiles < InstallServices < StartServices < RemoveExistingProducts. Review $logPath"
+    }
+    Write-Host "  action order: StopServices($($stop.Index)) < InstallFiles($($files.Index)) < InstallServices($($installService.Index)) < StartServices($($start.Index)) < RemoveExistingProducts($($remove.Index))"
 }
 
 function Get-WrapperProducts {
@@ -105,6 +136,10 @@ function Assert-RuntimeHealthy([string]$ExpectedVersion = $ExpectedCurrentVersio
     $svc = Get-Service PresentMonSharedService -ErrorAction SilentlyContinue
     if (-not $svc) { throw 'PresentMonSharedService is not registered.' }
     if ($svc.Status -ne 'Running') { throw "PresentMonSharedService is not running: $($svc.Status)" }
+    $serviceProcess = Get-CimInstance Win32_Service -Filter "Name='PresentMonSharedService'"
+    if (-not $serviceProcess -or $serviceProcess.ProcessId -eq 0) {
+        throw 'PresentMonSharedService is RUNNING without a service process ID.'
+    }
     $mw = (Get-ItemProperty 'HKLM:\SOFTWARE\INTEL\PresentMon\Service' -Name sharedMiddlewarePath -ErrorAction SilentlyContinue).sharedMiddlewarePath
     if (-not $mw -or -not (Test-Path $mw)) { throw "middleware path missing: $mw" }
     if ((Get-Item $mw).Name -ne 'PresentMonAPI2.dll') { throw "unexpected middleware file: $mw" }
@@ -138,24 +173,52 @@ function Assert-RuntimeHealthy([string]$ExpectedVersion = $ExpectedCurrentVersio
     $smokeExitCode = $LASTEXITCODE
     $smokeOutput | ForEach-Object { Write-Host "  smoke: $_" }
     if ($smokeExitCode -ne 0) { throw "API 3.4 loader smoke test failed with exit code $smokeExitCode." }
-    Write-Host "  runtime OK: service=$($svc.Status) middleware=$mw"
+    $servicePath = Join-Path $installedRoot 'PresentMonService.exe'
+    $serviceVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($servicePath).FileVersion
+    $middlewareVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($mw).FileVersion
+    $apiBuild = ($smokeOutput | Where-Object { $_ -match '^pmGetApiVersion ' }) -join ''
+    Write-Host "  runtime OK: service=$($svc.Status) pid=$($serviceProcess.ProcessId) serviceVersion=$serviceVersion middlewareVersion=$middlewareVersion api=$apiBuild"
+    return [pscustomobject]@{
+        ProcessId = $serviceProcess.ProcessId
+        ServiceVersion = $serviceVersion
+        MiddlewareVersion = $middlewareVersion
+        ApiBuild = $apiBuild
+    }
 }
 
-Write-Host '--- baseline ---'
-Get-WrapperProducts | Format-Table -AutoSize
-
-Write-Host "--- 1) PresentMon $ExpectedPreviousVersion -> $ExpectedCurrentVersion (major upgrade) ---"
+Write-Host '--- 1) Install/verify the committed previous package and record its live baseline ---'
 $previousInstall = Invoke-Msi $previous
-if ($previousInstall.ExitCode -notin 0, 3010) { throw 'previous runtime install failed' }
+Assert-MsiCompletedWithoutReboot $previousInstall 'Previous wrapper install'
 Assert-SingleWrapperProduct $ExpectedPreviousVersion
+$baseline = Assert-RuntimeHealthy $ExpectedPreviousVersion
+
+Write-Host "--- 2) PresentMon $ExpectedPreviousVersion -> $ExpectedCurrentVersion while the old service is running ---"
 $currentUpgrade = Invoke-Msi $current
-if ($currentUpgrade.ExitCode -notin 0, 3010) { throw 'current major-upgrade failed' }
+Assert-MsiCompletedWithoutReboot $currentUpgrade 'Current major upgrade'
+Assert-ActionOrder $currentUpgrade.LogPath
+Assert-SingleWrapperProduct $ExpectedCurrentVersion
+$upgraded = Assert-RuntimeHealthy
+if ($upgraded.ProcessId -eq $baseline.ProcessId) {
+    throw "Service PID did not change across the upgrade (pid=$($baseline.ProcessId)); the old running service may still be in use."
+}
+Write-Host "  service PID: $($baseline.ProcessId) -> $($upgraded.ProcessId)"
+
+Write-Host "--- 3) PresentMon $ExpectedCurrentVersion -> $ExpectedCurrentVersion (maintenance/reinstall, no duplicates) ---"
+$currentRepair = Invoke-Msi $current
+Assert-MsiCompletedWithoutReboot $currentRepair 'Current maintenance/reinstall'
 Assert-SingleWrapperProduct $ExpectedCurrentVersion
 Assert-RuntimeHealthy
 
-Write-Host "--- 2) PresentMon $ExpectedCurrentVersion -> $ExpectedCurrentVersion (repair / reinstall, no duplicates) ---"
-$currentRepair = Invoke-Msi $current
-if ($currentRepair.ExitCode -notin 0, 3010) { throw 'current reinstall failed' }
+Write-Host "--- 4) Uninstall and reinstall $ExpectedCurrentVersion ---"
+$product = @(Get-WrapperProducts)
+$uninstallLog = [System.IO.Path]::GetTempFileName()
+$uninstall = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+    '/x', $product[0].PSChildName, '/qn', '/norestart', '/l*v', ('"' + $uninstallLog + '"'))
+Write-Host "  msiexec /x $($product[0].PSChildName) -> exit $($uninstall.ExitCode) (log: $uninstallLog)"
+Assert-MsiCompletedWithoutReboot ([pscustomobject]@{ExitCode=$uninstall.ExitCode; LogPath=$uninstallLog}) 'Current wrapper uninstall'
+if (@(Get-WrapperProducts).Count -ne 0) { throw 'Wrapper product remains registered after uninstall.' }
+$reinstall = Invoke-Msi $current
+Assert-MsiCompletedWithoutReboot $reinstall 'Current wrapper reinstall'
 Assert-SingleWrapperProduct $ExpectedCurrentVersion
 Assert-RuntimeHealthy
 
@@ -166,7 +229,7 @@ if ($newer) {
         throw "NewerCleanup3Msi must be newer than $ExpectedCurrentVersion, got $newerMsiVersion"
     }
     $newerInstall = Invoke-Msi $newer
-    if ($newerInstall.ExitCode -notin 0, 3010) { throw 'newer install failed' }
+    Assert-MsiCompletedWithoutReboot $newerInstall 'Newer compatible wrapper install'
     Assert-SingleWrapperProduct $newerMsiVersion
     Assert-RuntimeHealthy $newerMsiVersion
     $downgrade = Invoke-Msi $current
@@ -186,4 +249,4 @@ else {
 }
 
 Write-Host ''
-Write-Host 'PASS: wrapper upgrade matrix.'
+Write-Host 'PASS: wrapper upgrade, maintenance, uninstall/reinstall, and live API readiness matrix.'

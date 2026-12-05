@@ -2,7 +2,9 @@
 
 This directory contains the reproducible build machinery for ClawHUD's production PresentMon API2 shared-service runtime. The ClawHUD package keeps the loader app-local and embeds a separately built machine-level wrapper MSI around the upstream shared-service merge module.
 
-The build is pinned to the official PresentMon `v2.6.1` tag at commit `95d0312ab564d89f4b98278a3501ba347259f6cb` (API 3.4). It builds only the shared-service merge module and dependencies, the matching API2 loader, ClawHUD's wrapper MSI, and temporary smoke/diagnostic clients. It does not build or embed the full PresentMon UI MSI, and it does not copy `PresentMonAPI2.dll` beside ClawHUD.exe. The public API2 header and query implementation remain unchanged from v2.6.0.
+The build is pinned to the official PresentMon `v2.6.1` tag at commit `95d0312ab564d89f4b98278a3501ba347259f6cb` (API 3.4). It builds the shared-service merge module and dependencies, API2 loader, ClawHUD wrapper MSI, and temporary smoke/diagnostic clients. It does not build or embed the full PresentMon UI MSI, and it does not copy `PresentMonAPI2.dll` beside ClawHUD.exe. The public API2 header and query implementation remain unchanged from v2.6.0.
+
+`patches/presentmon-v2.6.1-service-lifecycle.patch` is a reviewed packaging-only change to the upstream shared-service WiX authoring. The build script validates the untouched pinned checkout first, then applies the patch in an isolated staging worktree. The existing service component receives one `Start=install`, `Stop=both`, `Remove=uninstall`, `Wait=yes` ServiceControl row; the ignored-failure `sc.exe` start custom action is removed. The wrapper schedules `RemoveExistingProducts` after `InstallExecute`, so the new package's `StopServices` runs before file replacement and the old product is removed after the new service starts.
 
 ClawHUD keeps system telemetry polling at 250 ms and ETW flush at 8 ms. The HUD FPS query follows the v2.6.0 UI's 1000 ms window and 150 ms offset; the HUD publish cadence remains 500 ms.
 
@@ -14,7 +16,7 @@ ClawHUD keeps system telemetry polling at 250 ms and ETW flush at 8 ms. The HUD 
 - `scripts/verify-runtime.ps1` — records installed service, registry, pipe, and artifact evidence.
 - `scripts/collect-artifacts.ps1` — calculates actual artifact sizes and SHA-256 values for provenance/evidence.
 - `installer/` — minimal WiX wrapper that consumes `PresentMonSharedService.msm`.
-- `smoke-test/` — temporary loader-only `pmGetApiVersion`/`pmOpenSession`/`pmCloseSession` client.
+- `smoke-test/` — temporary loader-only API/version, session and introspection get/free client.
 - `third_party/presentmon/2.6.1/PROVENANCE.md` — pinned source details and committed artifact hashes.
 
 ## Build
@@ -41,9 +43,9 @@ Build from a Developer PowerShell or a shell with the prerequisites available:
 .\tools\poc\presentmon-api2-runtime\scripts\build-runtime.ps1
 ```
 
-The script builds only `ServiceMergeModule.wixproj` and `PresentMonAPI2Loader.vcxproj`, then wraps the official `PresentMonSharedService.msm`. It does not build `PMInstaller`, CEF, the PresentMon GUI, or the full PresentMon MSI. The wrapper `ProductVersion` is read from ClawHUD's single `PRESENTMON_VERSION` pin. Build outputs are written outside the Git working tree by default (`D:\temp\ClawHUD-presentmon-api2-runtime-build-2.6.1`).
+The script builds only `ServiceMergeModule.wixproj` and `PresentMonAPI2Loader.vcxproj`, then wraps the patched `PresentMonSharedService.msm`. It does not build `PMInstaller`, CEF, the PresentMon GUI, or the full PresentMon MSI. The wrapper `ProductVersion` is read from ClawHUD's single `PRESENTMON_VERSION` pin. Build outputs and the disposable staging worktree are written outside the Git working tree by default (`D:\temp\ClawHUD-presentmon-api2-runtime-build-2.6.1`). After linking the MSI, the script reads its actual ServiceControl, CustomAction and InstallExecuteSequence tables and fails if stop/wait/start/remove authoring or action ordering regresses.
 
-Use `-BuildRoot` and `-UpstreamRoot` to select different external output locations. The script refuses a source checkout whose resolved commit or tag differs from the CMake pin or whose tracked files have local modifications; untracked build, vcpkg, and generated files are allowed.
+Use `-BuildRoot` and `-UpstreamRoot` to select different external output locations. The script refuses a source checkout whose resolved commit or tag differs from the CMake pin or whose tracked files have local modifications; untracked build, vcpkg, and generated files are allowed. It leaves the canonical checkout untouched, applies the packaging patch to a detached staging worktree, and reuses that worktree only when it still matches the exact pinned commit and reviewed patch.
 
 ## Runtime validation
 
@@ -65,14 +67,14 @@ cmd.exe /d /c "git show 80cb22544097525e75aae2344db89911900d37ba:third_party/pre
   -ExpectedCurrentVersion 2.6.1
 ```
 
-It checks MSI ProductVersion values, exactly one installed product, service state, middleware and `ddETWExternal.xml` versions, absence of UCI payload, and a loader smoke requiring API 3.4 and a non-null session that closes successfully. Install/repair/uninstall/reinstall and non-admin smoke testing must be run on a throwaway VM or designated Windows validation machine and recorded in the evidence.
+The matrix first installs/verifies the committed 2.6.0 wrapper and requires its service to be RUNNING with a PID and successful API/session baseline. It then upgrades to 2.6.1 while that old service is running, asserts the MSI-log action order and changed service PID, verifies exactly one wrapper product and all payload versions, and runs the loader smoke. It also checks same-version maintenance, uninstall/reinstall, and optional downgrade rejection. Exit 3010 is explicitly reported as reboot-required and never passed as an immediate upgrade result. The smoke checks API 3.4, non-null session open/close, introspection get/free, and the pinned build ID/config (or compatible-build mode). Run the matrix elevated in a disposable VM, then run the smoke client as a normal user and record both results; a successful local build is not a substitute for this live service evidence.
 
 After building, use `collect-artifacts.ps1` to print measured sizes and hashes for the build evidence:
 
 ```powershell
 .\tools\poc\presentmon-api2-runtime\scripts\collect-artifacts.ps1 `
   -BuildRoot D:\temp\ClawHUD-presentmon-api2-runtime-build-2.6.1 `
-  -UpstreamRoot D:\temp\PresentMon-v2.6.1-clawhud-poc
+  -UpstreamRoot D:\temp\ClawHUD-presentmon-api2-runtime-build-2.6.1\upstream-staging
 ```
 
 The vetted runtime artifacts used by normal ClawHUD builds are committed under
@@ -97,10 +99,12 @@ installs its bundled wrapper when readiness fails, and a newer ABI-compatible
 runtime reads as ready. See `third_party/presentmon/2.6.1/PROVENANCE.md`.
 
 `scripts/validate-wrapper-upgrade.ps1` executes the real msiexec matrix
-(elevated, throwaway VM) when regenerating the wrapper MSI: v2.6.0 -> v2.6.1
-upgrade and v2.6.1 -> v2.6.1 repair are checked against the ProductVersion
-embedded in each MSI; downgrade rejection is checked only when an actually
-newer MajorUpgrade-authored wrapper is passed as `-NewerCleanup3Msi`.
+(elevated, throwaway VM) when regenerating the wrapper MSI. It requires a
+healthy 2.6.0 service baseline before the 2.6.0 -> 2.6.1 upgrade, then checks
+2.6.1 maintenance and uninstall/reinstall. A 3010 result stops the immediate
+matrix so reboot readiness can be validated separately. Downgrade rejection
+is checked only when an actually newer MajorUpgrade-authored wrapper is passed
+as `-NewerCleanup3Msi`.
 
 ## Shared-runtime uninstall ownership
 

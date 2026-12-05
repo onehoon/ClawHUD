@@ -27,16 +27,29 @@ int main()
     // Evidence order: service, registryPath, middlewareExists, nameValid,
     // compatible (ABI), versionFloorMet.
     const PresentMonRuntimeReadinessEvidence ready{ true, true, true, true, true, true };
-    ok &= Check(IsPresentMonRuntimeReady(ready),
-        "healthy compatible in-floor runtime is ready");
-    ok &= Check(!IsPresentMonRuntimeReady({ true, true, true, true, false, true }),
+    ok &= Check(IsPresentMonRuntimeInstallationCompatible(ready) &&
+        ClassifyPresentMonRuntimeReadiness(ready, true) ==
+            PresentMonRuntimeReadinessAction::Ready,
+        "healthy compatible in-floor runtime is ready after a live session probe");
+    ok &= Check(!IsPresentMonRuntimeInstallationCompatible(
+            { true, true, true, true, false, true }),
         "ABI-incompatible runtime is not ready");
-    ok &= Check(!IsPresentMonRuntimeReady({ false, true, true, true, true, true }),
+    ok &= Check(!IsPresentMonRuntimeInstallationCompatible(
+            { false, true, true, true, true, true }),
         "missing service is not ready");
-    ok &= Check(!IsPresentMonRuntimeReady({ true, false, true, true, true, true }),
+    ok &= Check(!IsPresentMonRuntimeInstallationCompatible(
+            { true, false, true, true, true, true }),
         "missing registry path is not ready");
-    ok &= Check(!IsPresentMonRuntimeReady({ true, true, true, true, true, false }),
+    ok &= Check(!IsPresentMonRuntimeInstallationCompatible(
+            { true, true, true, true, true, false }),
         "ABI-compatible but below the runtime version floor is not ready");
+    ok &= Check(ClassifyPresentMonRuntimeReadiness(ready, false) ==
+            PresentMonRuntimeReadinessAction::FailWithoutInstall,
+        "live session failure on an installed compatible runtime does not reinstall it");
+    ok &= Check(ClassifyPresentMonRuntimeReadiness(
+            { true, true, true, true, true, false }, false) ==
+            PresentMonRuntimeReadinessAction::Install,
+        "runtime below the version floor uses the existing one-time MSI path");
 
     // Runtime version floor (Cleanup 3, work order 10.2). Separate from ABI.
     ok &= Check(!RuntimeVersionAtLeast({2,6,0}, {2,6,1}), "2.6.0 is below the 2.6.1 floor");

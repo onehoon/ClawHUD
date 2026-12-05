@@ -1,6 +1,7 @@
 #include "PresentMonRuntimeBootstrap.h"
 
 #include "PresentMonApi2Api.h"
+#include "PresentMonApi2Client.h"
 #include "PresentMonRuntimeVersion.h"
 #include "RuntimeLogger.h"
 
@@ -8,7 +9,9 @@
 #include <windows.h>
 
 #include <filesystem>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #pragma comment(lib, "version.lib")
@@ -23,6 +26,18 @@ void Log(const std::wstring& message) noexcept
 {
     RuntimeLogger::Log(RuntimeLogLevel::Info,
         L"[PresentMonRuntime] " + message);
+}
+
+std::wstring Widen(const char* value)
+{
+    if (!value) return L"";
+    return std::wstring(value, value + std::char_traits<char>::length(value));
+}
+
+std::wstring StatusText(PM_STATUS status)
+{
+    return std::to_wstring(static_cast<int>(status)) + L" (" +
+        Widen(PresentMonApi2StatusName(status)) + L")";
 }
 
 std::filesystem::path ModulePath()
@@ -49,16 +64,22 @@ std::wstring RegistryMiddlewarePath()
     return result == ERROR_SUCCESS && type == REG_SZ ? value : L"";
 }
 
-bool ServiceRunning()
+struct ServiceSnapshot
+{
+    DWORD state{};
+    DWORD processId{};
+};
+
+ServiceSnapshot QueryService()
 {
     SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-    if (!manager) return false;
+    if (!manager) return {};
     SC_HANDLE service = OpenServiceW(manager, L"PresentMonSharedService",
         SERVICE_QUERY_STATUS);
     if (!service)
     {
         CloseServiceHandle(manager);
-        return false;
+        return {};
     }
     SERVICE_STATUS_PROCESS status{};
     DWORD size{};
@@ -66,27 +87,38 @@ bool ServiceRunning()
         reinterpret_cast<BYTE*>(&status), sizeof(status), &size) != FALSE;
     CloseServiceHandle(service);
     CloseServiceHandle(manager);
-    return queried && status.dwCurrentState == SERVICE_RUNNING;
+    return queried ? ServiceSnapshot{ status.dwCurrentState, status.dwProcessId } :
+        ServiceSnapshot{};
 }
 
 bool MiddlewareCompatible(const std::filesystem::path& path)
 {
     HMODULE middleware = LoadLibraryExW(path.c_str(), nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-    if (!middleware) return false;
+    if (!middleware)
+    {
+        Log(L"staticMiddleware=load-failed path=" + path.wstring() +
+            L" win32=" + std::to_wstring(GetLastError()));
+        return false;
+    }
     const auto getVersion = reinterpret_cast<GetVersion>(
         GetProcAddress(middleware, "pmGetApiVersion"));
     PM_VERSION version{};
-    const bool compatible = getVersion &&
-        getVersion(&version) == PM_STATUS_SUCCESS &&
-        version.major == PM_API_VERSION_MAJOR &&
-        version.minor == PM_API_VERSION_MINOR;
+    const PM_STATUS status = getVersion ? getVersion(&version) : PM_STATUS_FAILURE;
+    const bool compatible = status == PM_STATUS_SUCCESS &&
+        version.major == PM_API_VERSION_MAJOR && version.minor == PM_API_VERSION_MINOR;
+    if (!getVersion || status != PM_STATUS_SUCCESS || !compatible)
+        Log(L"staticMiddleware=api-incompatible path=" + path.wstring() +
+            L" endpoint=" + (getVersion ? L"pmGetApiVersion" : L"missing") +
+            L" status=" + StatusText(status) + L" api=" +
+            std::to_wstring(version.major) + L"." + std::to_wstring(version.minor));
     FreeLibrary(middleware);
     return compatible;
 }
 
 PresentMonRuntimeReadinessEvidence ReadinessEvidence()
 {
+    const auto service = QueryService();
     const auto registryPath = RegistryMiddlewarePath();
     const std::filesystem::path middleware(registryPath);
     const bool middlewarePresent = !middleware.empty() &&
@@ -112,14 +144,92 @@ PresentMonRuntimeReadinessEvidence ReadinessEvidence()
     }
 
     PresentMonRuntimeReadinessEvidence evidence{
-        ServiceRunning(),
+        service.state == SERVICE_RUNNING,
         !registryPath.empty(),
         middlewarePresent,
         !middleware.empty() && middleware.filename() == L"PresentMonAPI2.dll",
         !middleware.empty() && MiddlewareCompatible(middleware),
         versionFloorMet,
     };
+    Log(L"serviceState=" + std::to_wstring(service.state) +
+        L" servicePid=" + std::to_wstring(service.processId) +
+        L" middlewarePath=" + (registryPath.empty() ? L"<missing>" : registryPath) +
+        L" middlewareExists=" + std::to_wstring(middlewarePresent ? 1 : 0) +
+        L" middlewareNameValid=" + std::to_wstring(evidence.middlewareNameValid ? 1 : 0) +
+        L" apiCompatible=" + std::to_wstring(evidence.compatible ? 1 : 0) +
+        L" versionFloorMet=" + std::to_wstring(versionFloorMet ? 1 : 0));
     return evidence;
+}
+
+std::wstring ProbeFailureName(PresentMonApi2ProbeFailure failure)
+{
+    switch (failure)
+    {
+    case PresentMonApi2ProbeFailure::None: return L"none";
+    case PresentMonApi2ProbeFailure::Initialize: return L"loader-initialize";
+    case PresentMonApi2ProbeFailure::OpenSession: return L"pmOpenSession";
+    case PresentMonApi2ProbeFailure::NullSession: return L"pmOpenSession-null-session";
+    case PresentMonApi2ProbeFailure::GetIntrospectionRoot: return L"pmGetIntrospectionRoot";
+    case PresentMonApi2ProbeFailure::NullIntrospectionRoot: return L"pmGetIntrospectionRoot-null-root";
+    case PresentMonApi2ProbeFailure::FreeIntrospectionRoot: return L"pmFreeIntrospectionRoot";
+    }
+    return L"unknown";
+}
+
+void LogProbeFailure(const PresentMonApi2ProbeResult& probe) noexcept
+{
+    if (probe.failure == PresentMonApi2ProbeFailure::Initialize)
+    {
+        const auto& init = probe.initStatus;
+        std::wstring message = L"liveProbe=failed stage=loader failure=" +
+            Widen(PresentMonApi2InitFailureName(init.failure)) +
+            L" loaderPath=" + (probe.loaderPath.empty()
+                ? L"<missing>" : probe.loaderPath.wstring()) +
+            L" win32=" + std::to_wstring(init.win32Error);
+        if (init.failure == PresentMonApi2InitFailure::VersionQueryFailed)
+            message += L" versionStatus=" + StatusText(init.apiStatus);
+        if (init.missingEndpoint)
+            message += L" missingEndpoint=" + Widen(init.missingEndpoint);
+        Log(message);
+        return;
+    }
+
+    std::wstring message = L"liveProbe=failed stage=" + ProbeFailureName(probe.failure);
+    if (probe.failure == PresentMonApi2ProbeFailure::OpenSession ||
+        probe.failure == PresentMonApi2ProbeFailure::NullSession)
+        message += L" pmOpenSession=" + StatusText(probe.openSessionStatus) +
+            L" session=" + (probe.sessionReturned ? L"non-null" : L"null");
+    if (probe.introspectionRootReturned ||
+        probe.failure == PresentMonApi2ProbeFailure::GetIntrospectionRoot ||
+        probe.failure == PresentMonApi2ProbeFailure::NullIntrospectionRoot)
+        message += L" pmGetIntrospectionRoot=" + StatusText(probe.introspectionStatus) +
+            L" root=" + (probe.introspectionRootReturned ? L"non-null" : L"null");
+    if (probe.introspectionRootReturned)
+        message += L" pmFreeIntrospectionRoot=" + StatusText(probe.freeIntrospectionStatus);
+    Log(message);
+}
+
+PresentMonApi2ProbeResult ProbeLiveReadiness() noexcept
+{
+    PresentMonApi2Client client;
+    return ProbePresentMonApi2Session(client);
+}
+
+bool WaitForLiveReadiness(PresentMonApi2ProbeResult& lastProbe) noexcept
+{
+    constexpr auto timeout = std::chrono::seconds(10);
+    constexpr auto interval = std::chrono::milliseconds(250);
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    do
+    {
+        lastProbe = ProbeLiveReadiness();
+        if (lastProbe.failure == PresentMonApi2ProbeFailure::None)
+            return true;
+        if (std::chrono::steady_clock::now() >= deadline)
+            break;
+        std::this_thread::sleep_for(interval);
+    } while (true);
+    return false;
 }
 
 // How the elevated msiexec launch resolved. ElevationFailed carries the
@@ -215,20 +325,13 @@ std::optional<RuntimeVersion> ReadRuntimeVersionResource(
     }
 }
 
-bool IsPresentMonRuntimeReady(
-    const PresentMonRuntimeReadinessEvidence& evidence) noexcept
-{
-    // ABI compatibility and the product-version floor are separate predicates;
-    // readiness requires both. A newer compatible runtime satisfies the floor
-    // and is reused (RuntimeVersionAtLeast never downgrades).
-    return evidence.serviceRunning && evidence.registryPathPresent &&
-        evidence.middlewareExists && evidence.middlewareNameValid &&
-        evidence.compatible && evidence.versionFloorMet;
-}
-
 bool IsPresentMonRuntimeReady() noexcept
 {
-    try { return IsPresentMonRuntimeReady(ReadinessEvidence()); }
+    try
+    {
+        return IsPresentMonRuntimeInstallationCompatible(ReadinessEvidence()) &&
+            ProbeLiveReadiness().failure == PresentMonApi2ProbeFailure::None;
+    }
     catch (...) { return false; }
 }
 
@@ -246,12 +349,26 @@ PresentMonRuntimeBootstrapResult EnsurePresentMonRuntime() noexcept
 {
     try
     {
-        if (IsPresentMonRuntimeReady())
+        const auto evidence = ReadinessEvidence();
+        PresentMonApi2ProbeResult liveProbe{};
+        const bool installationCompatible =
+            IsPresentMonRuntimeInstallationCompatible(evidence);
+        const bool liveReady = installationCompatible &&
+            ((liveProbe = ProbeLiveReadiness()).failure ==
+                PresentMonApi2ProbeFailure::None);
+        switch (ClassifyPresentMonRuntimeReadiness(evidence, liveReady))
         {
+        case PresentMonRuntimeReadinessAction::Ready:
             Log(L"state=ready action=none");
             return PresentMonRuntimeBootstrapResult::AlreadyReady;
+        case PresentMonRuntimeReadinessAction::FailWithoutInstall:
+            LogProbeFailure(liveProbe);
+            Log(L"state=validation-failed reason=live-session action=no-reinstall");
+            return PresentMonRuntimeBootstrapResult::ValidationFailed;
+        case PresentMonRuntimeReadinessAction::Install:
+            break;
         }
-        Log(L"state=missing action=install");
+        Log(L"state=install-required action=install");
         const auto msi = PresentMonRuntimeMsiPathForModule(ModulePath());
         Log(L"msi=" + msi.wstring());
         if (msi.empty() || !std::filesystem::exists(msi))
@@ -295,8 +412,10 @@ PresentMonRuntimeBootstrapResult EnsurePresentMonRuntime() noexcept
             Log(L"installer_exit=3010 startup=reboot-required");
             return PresentMonRuntimeBootstrapResult::InstalledRebootRequired;
         }
-        if (!IsPresentMonRuntimeReady())
+        PresentMonApi2ProbeResult probe{};
+        if (!WaitForLiveReadiness(probe))
         {
+            LogProbeFailure(probe);
             Log(L"validation=failed startup=abort");
             return PresentMonRuntimeBootstrapResult::ValidationFailed;
         }
