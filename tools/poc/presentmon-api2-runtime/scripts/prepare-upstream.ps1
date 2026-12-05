@@ -1,13 +1,13 @@
 [CmdletBinding()]
 param(
-    [string]$UpstreamRoot = 'D:\temp\PresentMon-v2.6.0-clawhud-poc',
+    [string]$UpstreamRoot = 'D:\temp\PresentMon-v2.6.1-clawhud-poc',
     [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
 $repoUrl = 'https://github.com/GameTechDev/PresentMon.git'
-$tag = 'v2.6.0'
-$expectedCommit = 'e13fce6acdb55a808fd8318175a56863e532d95f'
+$tag = 'v2.6.1'
+$expectedCommit = '95d0312ab564d89f4b98278a3501ba347259f6cb'
 
 if (Test-Path -LiteralPath $UpstreamRoot) {
     if (-not $Force) {
