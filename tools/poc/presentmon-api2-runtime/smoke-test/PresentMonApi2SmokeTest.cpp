@@ -22,11 +22,17 @@ using PmGetApiVersion = PM_STATUS(__cdecl*)(PM_VERSION*);
 using PmOpenSession = PM_STATUS(__cdecl*)(PM_SESSION_HANDLE*);
 using PmCloseSession = PM_STATUS(__cdecl*)(PM_SESSION_HANDLE);
 
-int main() {
+int main(int argc, char** argv) {
     constexpr std::uint16_t expectedApiMajor = 3;
     constexpr std::uint16_t expectedApiMinor = 4;
     constexpr std::string_view expectedBuildHash = "95d0312";
     constexpr std::string_view expectedBuildConfig = "rel";
+    const bool compatibleBuild = argc == 2 &&
+        std::string_view(argv[1]) == "--compatible-build";
+    if (argc != 1 && !compatibleBuild) {
+        std::cerr << "Unexpected command-line argument\n";
+        return 3;
+    }
     HMODULE loader = LoadLibraryW(L"PresentMonAPI2Loader.dll");
     if (!loader) {
         std::cerr << "LoadLibraryW(PresentMonAPI2Loader.dll) failed: " << GetLastError() << '\n';
@@ -53,7 +59,7 @@ int main() {
         std::cerr << "Expected PresentMon API " << expectedApiMajor << '.'
                   << expectedApiMinor << '\n';
     }
-    const bool buildIdMatches = version.hash == expectedBuildHash &&
+    const bool buildIdMatches = (compatibleBuild || version.hash == expectedBuildHash) &&
         version.config == expectedBuildConfig;
     if (!buildIdMatches) {
         std::cerr << "Expected Release build " << expectedBuildHash

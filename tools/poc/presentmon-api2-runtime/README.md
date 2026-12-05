@@ -57,7 +57,7 @@ The verification script is evidence collection only. It does not create registry
 
 ```powershell
 $previous = 'D:\temp\ClawHUD.PresentMonRuntime-2.6.0.msi'
-cmd.exe /d /c "git show main:third_party/presentmon/2.6.0/ClawHUD.PresentMonRuntime.msi > $previous"
+cmd.exe /d /c "git show 80cb22544097525e75aae2344db89911900d37ba:third_party/presentmon/2.6.0/ClawHUD.PresentMonRuntime.msi > $previous"
 .\tools\poc\presentmon-api2-runtime\scripts\validate-wrapper-upgrade.ps1 `
   -PreviousMsi $previous `
   -CurrentMsi D:\temp\ClawHUD-presentmon-api2-runtime-build-2.6.1\ClawHUD.PresentMonRuntime.msi `

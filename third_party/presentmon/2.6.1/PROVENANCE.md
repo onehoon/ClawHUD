@@ -14,13 +14,13 @@
   - `PresentMonAPI2.dll` 2.6.1.0; SHA-256 `ae88b00f61aa8d50b89599e6f0a1b4c94438dca702dd851510926dd3cda0de7f`.
   - `ddETWExternal.xml`; SHA-256 `7aa7f8194a0fe5b2a713a610f7c3a22c74e82bffdb7b13582bc97a8ed23389b7`.
   - No UCI payload. The upstream shared service name and install folder remain unchanged.
-- `PresentMonAPI2Loader.dll` is 2.6.1.0. `SHA256SUMS.txt` records its hash and the wrapper MSI hash. The temporary smoke client requires API 3.4, build ID `95d0312` / config `rel`, and a non-null session closed successfully.
-- Header hash check: both ClawHUD snapshots and the official v2.6.1 `IntelPresentMon/PresentMonAPI2/PresentMonAPI.h` were byte-identical with measured SHA-256 `b6826ac4f56885b6be0fcfee9ff762cf7b9c3076a6b390c67fda3af29b78426f`; all were retained unchanged. The work order stated a different digest (`bbe00dde96bb55b74c59ad16dcf69133c6b9a55785340004b5812504ba089c69`), which did not match the measured bytes.
+- `PresentMonAPI2Loader.dll` is 2.6.1.0. `SHA256SUMS.txt` records its hash and the wrapper MSI hash. The temporary smoke client defaults to requiring API 3.4, build ID `95d0312` / config `rel`, and a non-null session closed successfully; its explicit `--compatible-build` mode checks API/session compatibility without pinning the build hash for the optional newer-runtime downgrade scenario.
+- Header hash check: both ClawHUD snapshots and the official v2.6.1 `IntelPresentMon/PresentMonAPI2/PresentMonAPI.h` have identical text; the different measured SHA-256 values (`b6826ac4f56885b6be0fcfee9ff762cf7b9c3076a6b390c67fda3af29b78426f` and the work-order value `bbe00dde96bb55b74c59ad16dcf69133c6b9a55785340004b5812504ba089c69`) result from LF versus CRLF line endings. The headers were retained unchanged.
 
 ## Validation evidence and limits
 
 - A clean v2.6.1 upstream checkout, pinned vcpkg dependencies, ServiceMergeModule, API2 loader, wrapper MSI, smoke client, and desktop diagnostic built successfully.
 - WiX `dark.exe` decompilation and cabinet extraction confirmed MSI identity, custom-action linkage/condition, embedded `WixCA`, and the three expected payload files and versions.
-- The null-session smoke regression was exercised with a stub loader: successful `pmOpenSession` with a null handle returned exit code 3; a non-null session closed successfully and returned exit code 0.
+- Smoke stub checks: successful `pmOpenSession` with a null handle returns exit code 3; a non-null session closes successfully and returns exit code 0. With a healthy API/session stub reporting a different Release build hash, default mode returns 3, `--compatible-build` returns 0, and an unexpected argument returns 3.
 - The current machine is not elevated and has no `PresentMonSharedService` installed. Clean install, actual 2.6.0-to-2.6.1 upgrade, same-version repair/reinstall, live loader smoke, and game telemetry lifecycle checks remain unexecuted. No runtime installation result is claimed.
 - No Intel signature is claimed.
