@@ -68,6 +68,7 @@ struct ServiceSnapshot
 {
     DWORD state{};
     DWORD processId{};
+    bool present{};
 };
 
 ServiceSnapshot QueryService()
@@ -87,18 +88,19 @@ ServiceSnapshot QueryService()
         reinterpret_cast<BYTE*>(&status), sizeof(status), &size) != FALSE;
     CloseServiceHandle(service);
     CloseServiceHandle(manager);
-    return queried ? ServiceSnapshot{ status.dwCurrentState, status.dwProcessId } :
+    return queried ? ServiceSnapshot{ status.dwCurrentState, status.dwProcessId, true } :
         ServiceSnapshot{};
 }
 
-bool MiddlewareCompatible(const std::filesystem::path& path)
+bool MiddlewareCompatible(const std::filesystem::path& path, bool logFailure)
 {
     HMODULE middleware = LoadLibraryExW(path.c_str(), nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!middleware)
     {
-        Log(L"staticMiddleware=load-failed path=" + path.wstring() +
-            L" win32=" + std::to_wstring(GetLastError()));
+        if (logFailure)
+            Log(L"staticMiddleware=load-failed path=" + path.wstring() +
+                L" win32=" + std::to_wstring(GetLastError()));
         return false;
     }
     const auto getVersion = reinterpret_cast<GetVersion>(
@@ -107,7 +109,7 @@ bool MiddlewareCompatible(const std::filesystem::path& path)
     const PM_STATUS status = getVersion ? getVersion(&version) : PM_STATUS_FAILURE;
     const bool compatible = status == PM_STATUS_SUCCESS &&
         version.major == PM_API_VERSION_MAJOR && version.minor == PM_API_VERSION_MINOR;
-    if (!getVersion || status != PM_STATUS_SUCCESS || !compatible)
+    if (logFailure && (!getVersion || status != PM_STATUS_SUCCESS || !compatible))
         Log(L"staticMiddleware=api-incompatible path=" + path.wstring() +
             L" endpoint=" + (getVersion ? L"pmGetApiVersion" : L"missing") +
             L" status=" + StatusText(status) + L" api=" +
@@ -116,7 +118,7 @@ bool MiddlewareCompatible(const std::filesystem::path& path)
     return compatible;
 }
 
-PresentMonRuntimeReadinessEvidence ReadinessEvidence()
+PresentMonRuntimeReadinessEvidence ReadinessEvidence(bool logEvidence = true)
 {
     const auto service = QueryService();
     const auto registryPath = RegistryMiddlewarePath();
@@ -131,7 +133,7 @@ PresentMonRuntimeReadinessEvidence ReadinessEvidence()
         const auto required = RequiredPresentMonRuntimeVersion();
         versionFloorMet = installed &&
             RuntimeVersionAtLeast(*installed, required);
-        Log(L"installedVersion=" +
+        if (logEvidence) Log(L"installedVersion=" +
             (installed
                 ? std::to_wstring(installed->major) + L"." +
                     std::to_wstring(installed->minor) + L"." +
@@ -148,10 +150,12 @@ PresentMonRuntimeReadinessEvidence ReadinessEvidence()
         !registryPath.empty(),
         middlewarePresent,
         !middleware.empty() && middleware.filename() == L"PresentMonAPI2.dll",
-        !middleware.empty() && MiddlewareCompatible(middleware),
+        !middleware.empty() && MiddlewareCompatible(middleware, logEvidence),
         versionFloorMet,
+        service.present,
+        service.state == SERVICE_START_PENDING,
     };
-    Log(L"serviceState=" + std::to_wstring(service.state) +
+    if (logEvidence) Log(L"serviceState=" + std::to_wstring(service.state) +
         L" servicePid=" + std::to_wstring(service.processId) +
         L" middlewarePath=" + (registryPath.empty() ? L"<missing>" : registryPath) +
         L" middlewareExists=" + std::to_wstring(middlewarePresent ? 1 : 0) +
@@ -215,20 +219,69 @@ PresentMonApi2ProbeResult ProbeLiveReadiness() noexcept
     return ProbePresentMonApi2Session(client);
 }
 
-bool WaitForLiveReadiness(PresentMonApi2ProbeResult& lastProbe) noexcept
+bool IsTransientLiveProbeFailure(const PresentMonApi2ProbeResult& probe) noexcept
+{
+    switch (probe.failure)
+    {
+    case PresentMonApi2ProbeFailure::Initialize:
+        return probe.initStatus.failure == PresentMonApi2InitFailure::VersionQueryFailed &&
+            IsTransientPresentMonRuntimeProbeStatus(probe.initStatus.apiStatus);
+    case PresentMonApi2ProbeFailure::OpenSession:
+        return IsTransientPresentMonRuntimeProbeStatus(probe.openSessionStatus);
+    case PresentMonApi2ProbeFailure::GetIntrospectionRoot:
+        return IsTransientPresentMonRuntimeProbeStatus(probe.introspectionStatus);
+    default:
+        return false;
+    }
+}
+
+bool WaitForInstalledReadiness(PresentMonApi2ProbeResult& lastProbe,
+    PresentMonRuntimeReadinessEvidence& lastEvidence,
+    bool probeAlreadyAttempted) noexcept
 {
     constexpr auto timeout = std::chrono::seconds(10);
     constexpr auto interval = std::chrono::milliseconds(250);
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     do
     {
-        lastProbe = ProbeLiveReadiness();
+        lastEvidence = ReadinessEvidence(false);
+        if (!IsPresentMonRuntimePayloadCompatible(lastEvidence) ||
+            !lastEvidence.servicePresent)
+        {
+            Log(L"validation=failed reason=installed-runtime-incompatible startup=abort");
+            return false;
+        }
+
+        if (lastEvidence.serviceStartPending)
+        {
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                Log(L"liveProbe=timeout serviceState=START_PENDING startup=abort");
+                return false;
+            }
+            std::this_thread::sleep_for(interval);
+            continue;
+        }
+        if (!lastEvidence.serviceRunning)
+        {
+            Log(L"validation=failed reason=service-not-running startup=abort");
+            return false;
+        }
+
+        if (!probeAlreadyAttempted)
+            lastProbe = ProbeLiveReadiness();
+        probeAlreadyAttempted = false;
         if (lastProbe.failure == PresentMonApi2ProbeFailure::None)
             return true;
+        if (!IsTransientLiveProbeFailure(lastProbe))
+        {
+            return false;
+        }
         if (std::chrono::steady_clock::now() >= deadline)
             break;
         std::this_thread::sleep_for(interval);
     } while (true);
+    Log(L"liveProbe=timeout reason=transient-pipe-error startup=abort");
     return false;
 }
 
@@ -351,16 +404,31 @@ PresentMonRuntimeBootstrapResult EnsurePresentMonRuntime() noexcept
     {
         const auto evidence = ReadinessEvidence();
         PresentMonApi2ProbeResult liveProbe{};
-        const bool installationCompatible =
-            IsPresentMonRuntimeInstallationCompatible(evidence);
-        const bool liveReady = installationCompatible &&
-            ((liveProbe = ProbeLiveReadiness()).failure ==
-                PresentMonApi2ProbeFailure::None);
-        switch (ClassifyPresentMonRuntimeReadiness(evidence, liveReady))
+        const bool shouldProbeNow = IsPresentMonRuntimeInstallationCompatible(evidence);
+        const bool liveReady = shouldProbeNow &&
+            ((liveProbe = ProbeLiveReadiness()).failure == PresentMonApi2ProbeFailure::None);
+        const bool transientFailure = shouldProbeNow && !liveReady &&
+            IsTransientLiveProbeFailure(liveProbe);
+        switch (ClassifyPresentMonRuntimeReadiness(evidence, liveReady, transientFailure))
         {
         case PresentMonRuntimeReadinessAction::Ready:
             Log(L"state=ready action=none");
             return PresentMonRuntimeBootstrapResult::AlreadyReady;
+        case PresentMonRuntimeReadinessAction::WaitForReadiness:
+        {
+            auto lastEvidence = evidence;
+            if (WaitForInstalledReadiness(liveProbe, lastEvidence, shouldProbeNow) &&
+                ClassifyPostInstallReadiness(lastEvidence, true) ==
+                    PresentMonRuntimePostInstallReadiness::Installed)
+            {
+                Log(L"state=ready action=none reason=service-startup-wait");
+                return PresentMonRuntimeBootstrapResult::AlreadyReady;
+            }
+            if (liveProbe.failure != PresentMonApi2ProbeFailure::None)
+                LogProbeFailure(liveProbe);
+            Log(L"state=validation-failed reason=live-session action=no-reinstall");
+            return PresentMonRuntimeBootstrapResult::ValidationFailed;
+        }
         case PresentMonRuntimeReadinessAction::FailWithoutInstall:
             LogProbeFailure(liveProbe);
             Log(L"state=validation-failed reason=live-session action=no-reinstall");
@@ -413,9 +481,14 @@ PresentMonRuntimeBootstrapResult EnsurePresentMonRuntime() noexcept
             return PresentMonRuntimeBootstrapResult::InstalledRebootRequired;
         }
         PresentMonApi2ProbeResult probe{};
-        if (!WaitForLiveReadiness(probe))
+        PresentMonRuntimeReadinessEvidence installedEvidence{};
+        const bool postInstallLiveReady =
+            WaitForInstalledReadiness(probe, installedEvidence, false);
+        if (ClassifyPostInstallReadiness(installedEvidence, postInstallLiveReady) !=
+            PresentMonRuntimePostInstallReadiness::Installed)
         {
-            LogProbeFailure(probe);
+            if (probe.failure != PresentMonApi2ProbeFailure::None)
+                LogProbeFailure(probe);
             Log(L"validation=failed startup=abort");
             return PresentMonRuntimeBootstrapResult::ValidationFailed;
         }

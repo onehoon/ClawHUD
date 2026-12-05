@@ -24,9 +24,10 @@ int main()
     ok &= Check(PresentMonRuntimeMsiPathForModule({}).empty(),
         "empty module path returns no MSI path");
 
-    // Evidence order: service, registryPath, middlewareExists, nameValid,
-    // compatible (ABI), versionFloorMet.
-    const PresentMonRuntimeReadinessEvidence ready{ true, true, true, true, true, true };
+    // Evidence order: service running, registryPath, middlewareExists, nameValid,
+    // compatible (ABI), versionFloorMet, service present, service start pending.
+    const PresentMonRuntimeReadinessEvidence ready{
+        true, true, true, true, true, true, true, false };
     ok &= Check(IsPresentMonRuntimeInstallationCompatible(ready) &&
         ClassifyPresentMonRuntimeReadiness(ready, true) ==
             PresentMonRuntimeReadinessAction::Ready,
@@ -46,6 +47,33 @@ int main()
     ok &= Check(ClassifyPresentMonRuntimeReadiness(ready, false) ==
             PresentMonRuntimeReadinessAction::FailWithoutInstall,
         "live session failure on an installed compatible runtime does not reinstall it");
+    const auto transientAction = ClassifyPresentMonRuntimeReadiness(ready, false,
+        IsTransientPresentMonRuntimeProbeStatus(PM_STATUS_PIPE_ERROR));
+    ok &= Check(transientAction == PresentMonRuntimeReadinessAction::WaitForReadiness &&
+        ClassifyPresentMonRuntimeReadiness(ready, true) ==
+            PresentMonRuntimeReadinessAction::Ready,
+        "a transient pipe error retries and a later successful probe becomes ready");
+    const bool mismatchIsTransient = IsTransientPresentMonRuntimeProbeStatus(
+        PM_STATUS_MIDDLEWARE_SERVICE_MISMATCH);
+    ok &= Check(!mismatchIsTransient &&
+        ClassifyPresentMonRuntimeReadiness(ready, false, mismatchIsTransient) ==
+            PresentMonRuntimeReadinessAction::FailWithoutInstall,
+        "permanent service/middleware mismatch fails without retry or reinstall");
+    const PresentMonRuntimeReadinessEvidence startPending{
+        false, true, true, true, true, true, true, true };
+    ok &= Check(ClassifyPresentMonRuntimeReadiness(startPending, false) ==
+            PresentMonRuntimeReadinessAction::WaitForReadiness,
+        "compatible installed runtime in SCM START_PENDING waits instead of launching MSI");
+    ok &= Check(ClassifyPresentMonRuntimeReadiness(ready, true) ==
+            PresentMonRuntimeReadinessAction::Ready,
+        "healthy first live probe returns ready immediately without an MSI path");
+    ok &= Check(ClassifyPostInstallReadiness(ready, true) ==
+            PresentMonRuntimePostInstallReadiness::Installed,
+        "post-install success requires compatible installed evidence and a live session");
+    ok &= Check(ClassifyPostInstallReadiness(
+            { true, true, true, true, true, false, true, false }, true) ==
+            PresentMonRuntimePostInstallReadiness::ValidationFailed,
+        "successful session cannot mask a post-install runtime below the version floor");
     ok &= Check(ClassifyPresentMonRuntimeReadiness(
             { true, true, true, true, true, false }, false) ==
             PresentMonRuntimeReadinessAction::Install,

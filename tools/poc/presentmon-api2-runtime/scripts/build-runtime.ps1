@@ -211,7 +211,14 @@ Write-Output "MsiActionSequence=$($requiredActions -join ' < ')"
 
 $smokeDir = Join-Path $BuildRoot 'smoke-test'
 New-Item -ItemType Directory -Path $smokeDir -Force | Out-Null
-Copy-Item -LiteralPath $loader.FullName -Destination (Join-Path $smokeDir 'PresentMonAPI2Loader.dll') -Force
+$committedLoader = Join-Path $repoRoot 'third_party\presentmon\2.6.1\PresentMonAPI2Loader.dll'
+if (-not (Test-Path -LiteralPath $committedLoader -PathType Leaf)) {
+    throw "Committed app-local loader was not found: $committedLoader"
+}
+Copy-Item -LiteralPath $committedLoader -Destination (Join-Path $smokeDir 'PresentMonAPI2Loader.dll') -Force
+$smokeLoaderHash = (Get-FileHash -LiteralPath (Join-Path $smokeDir 'PresentMonAPI2Loader.dll') -Algorithm SHA256).Hash
+Write-Output "SmokeLoader=$committedLoader"
+Write-Output "SmokeLoaderSha256=$smokeLoaderHash"
 Copy-Item -LiteralPath (Join-Path $scriptRoot 'smoke-test\PresentMonApi2SmokeTest.cpp') -Destination $smokeDir -Force
 Copy-Item -LiteralPath (Join-Path $scriptRoot 'smoke-test\PresentMonApi2SmokeTest.vcxproj') -Destination $smokeDir -Force
 Invoke-MSBuild (Join-Path $smokeDir 'PresentMonApi2SmokeTest.vcxproj') @('/p:OutDir=' + "$smokeDir\")
