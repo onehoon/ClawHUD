@@ -21,6 +21,8 @@ using PM_SESSION_HANDLE = void*;
 using PmGetApiVersion = PM_STATUS(__cdecl*)(PM_VERSION*);
 using PmOpenSession = PM_STATUS(__cdecl*)(PM_SESSION_HANDLE*);
 using PmCloseSession = PM_STATUS(__cdecl*)(PM_SESSION_HANDLE);
+using PmGetIntrospectionRoot = PM_STATUS(__cdecl*)(PM_SESSION_HANDLE, const void**);
+using PmFreeIntrospectionRoot = PM_STATUS(__cdecl*)(const void*);
 
 int main(int argc, char** argv) {
     constexpr std::uint16_t expectedApiMajor = 3;
@@ -42,7 +44,9 @@ int main(int argc, char** argv) {
     const auto getApiVersion = reinterpret_cast<PmGetApiVersion>(GetProcAddress(loader, "pmGetApiVersion"));
     const auto openSession = reinterpret_cast<PmOpenSession>(GetProcAddress(loader, "pmOpenSession"));
     const auto closeSession = reinterpret_cast<PmCloseSession>(GetProcAddress(loader, "pmCloseSession"));
-    if (!getApiVersion || !openSession || !closeSession) {
+    const auto getRoot = reinterpret_cast<PmGetIntrospectionRoot>(GetProcAddress(loader, "pmGetIntrospectionRoot"));
+    const auto freeRoot = reinterpret_cast<PmFreeIntrospectionRoot>(GetProcAddress(loader, "pmFreeIntrospectionRoot"));
+    if (!getApiVersion || !openSession || !closeSession || !getRoot || !freeRoot) {
         std::cerr << "Required loader export is missing\n";
         FreeLibrary(loader);
         return 2;
@@ -71,7 +75,18 @@ int main(int argc, char** argv) {
     std::cout << "pmOpenSession status=" << static_cast<int>(openStatus) << '\n';
 
     bool sessionClosed = false;
+    bool introspectionReady = false;
     if (openStatus == PM_STATUS_SUCCESS && session) {
+        const void* root = nullptr;
+        const PM_STATUS rootStatus = getRoot(session, &root);
+        std::cout << "pmGetIntrospectionRoot status=" << static_cast<int>(rootStatus)
+                  << " root=" << (root ? "non-null" : "null") << '\n';
+        if (root) {
+            const PM_STATUS freeStatus = freeRoot(root);
+            std::cout << "pmFreeIntrospectionRoot status=" << static_cast<int>(freeStatus) << '\n';
+            introspectionReady = rootStatus == PM_STATUS_SUCCESS &&
+                freeStatus == PM_STATUS_SUCCESS;
+        }
         const PM_STATUS closeStatus = closeSession(session);
         std::cout << "pmCloseSession status=" << static_cast<int>(closeStatus) << '\n';
         sessionClosed = closeStatus == PM_STATUS_SUCCESS;
@@ -81,5 +96,6 @@ int main(int argc, char** argv) {
 
     FreeLibrary(loader);
     return versionStatus == PM_STATUS_SUCCESS && apiVersionMatches && buildIdMatches &&
-        openStatus == PM_STATUS_SUCCESS && session != nullptr && sessionClosed ? 0 : 3;
+        openStatus == PM_STATUS_SUCCESS && session != nullptr && introspectionReady &&
+        sessionClosed ? 0 : 3;
 }

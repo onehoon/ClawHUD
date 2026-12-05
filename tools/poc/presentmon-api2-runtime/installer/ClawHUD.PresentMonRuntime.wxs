@@ -17,7 +17,13 @@
     <!-- A higher wrapper ProductVersion (same UpgradeCode) replaces the older
          wrapper product; a lower version is blocked so a newer compatible
          shared runtime is never downgraded. New ProductCode per package. -->
+    <!-- Install the new package's service controls and files before removing the
+         old product. This lets StopServices from the new merged component stop
+         the running 2.6.0 service before its executable is replaced. Component
+         identity/reference counting keeps the shared service registered across
+         the overlapping product transactions. -->
     <MajorUpgrade
+        Schedule="afterInstallExecute"
         DowngradeErrorMessage="A newer ClawHUD PresentMon Shared Runtime is already installed." />
 
     <MediaTemplate EmbedCab="yes" />

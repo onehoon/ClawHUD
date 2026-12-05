@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PresentMonApi2Api.h"
+
 #include <windows.h>
 
 #include <cstdint>
@@ -61,6 +63,8 @@ struct PresentMonRuntimeReadinessEvidence
     bool middlewareNameValid{};
     bool compatible{};            // API/ABI compatible (pmGetApiVersion vs headers)
     bool versionFloorMet{};       // installed runtime revision >= required pin
+    bool servicePresent{};
+    bool serviceStartPending{};
 };
 
 enum class PresentMonRuntimeMsiExit
@@ -90,9 +94,61 @@ constexpr InstallerWaitOutcome ClassifyInstallerWait(DWORD waitResult) noexcept
 }
 
 PresentMonRuntimeBootstrapResult EnsurePresentMonRuntime() noexcept;
+constexpr bool IsPresentMonRuntimePayloadCompatible(
+    const PresentMonRuntimeReadinessEvidence& evidence) noexcept
+{
+    return evidence.registryPathPresent &&
+        evidence.middlewareExists && evidence.middlewareNameValid &&
+        evidence.compatible && evidence.versionFloorMet;
+}
+constexpr bool IsPresentMonRuntimeInstallationCompatible(
+    const PresentMonRuntimeReadinessEvidence& evidence) noexcept
+{
+    return evidence.serviceRunning && evidence.servicePresent &&
+        IsPresentMonRuntimePayloadCompatible(evidence);
+}
+enum class PresentMonRuntimeReadinessAction
+{
+    Install,
+    Ready,
+    WaitForReadiness,
+    FailWithoutInstall,
+};
+constexpr PresentMonRuntimeReadinessAction ClassifyPresentMonRuntimeReadiness(
+    const PresentMonRuntimeReadinessEvidence& evidence,
+    bool liveSessionReady,
+    bool transientLiveFailure = false) noexcept
+{
+    if (!IsPresentMonRuntimePayloadCompatible(evidence) || !evidence.servicePresent)
+        return PresentMonRuntimeReadinessAction::Install;
+    if (evidence.serviceStartPending)
+        return PresentMonRuntimeReadinessAction::WaitForReadiness;
+    if (!evidence.serviceRunning)
+        return PresentMonRuntimeReadinessAction::Install;
+    if (liveSessionReady)
+        return PresentMonRuntimeReadinessAction::Ready;
+    return transientLiveFailure ?
+        PresentMonRuntimeReadinessAction::WaitForReadiness :
+        PresentMonRuntimeReadinessAction::FailWithoutInstall;
+}
+constexpr bool IsTransientPresentMonRuntimeProbeStatus(PM_STATUS status) noexcept
+{
+    return status == PM_STATUS_PIPE_ERROR;
+}
+enum class PresentMonRuntimePostInstallReadiness
+{
+    Installed,
+    ValidationFailed,
+};
+constexpr PresentMonRuntimePostInstallReadiness ClassifyPostInstallReadiness(
+    const PresentMonRuntimeReadinessEvidence& evidence,
+    bool liveSessionReady) noexcept
+{
+    return IsPresentMonRuntimeInstallationCompatible(evidence) && liveSessionReady ?
+        PresentMonRuntimePostInstallReadiness::Installed :
+        PresentMonRuntimePostInstallReadiness::ValidationFailed;
+}
 bool IsPresentMonRuntimeReady() noexcept;
-bool IsPresentMonRuntimeReady(
-    const PresentMonRuntimeReadinessEvidence& evidence) noexcept;
 std::filesystem::path PresentMonRuntimeMsiPathForModule(
     const std::filesystem::path& modulePath);
 PresentMonRuntimeMsiExit ClassifyPresentMonRuntimeMsiExit(

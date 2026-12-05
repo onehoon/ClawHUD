@@ -533,6 +533,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/Tma2027VrrTests.cmake")
     add_executable(ClawHUD.PresentMonRuntimeBootstrapTests
         tests/PresentMonRuntimeBootstrapTests.cpp
         src/ClawHUD/PresentMonRuntimeBootstrap.cpp
+        src/ClawHUD/PresentMonApi2Client.cpp
         src/ClawHUD/RuntimeLogger.cpp)
     target_compile_features(ClawHUD.PresentMonRuntimeBootstrapTests PRIVATE cxx_std_20)
     target_compile_definitions(ClawHUD.PresentMonRuntimeBootstrapTests PRIVATE

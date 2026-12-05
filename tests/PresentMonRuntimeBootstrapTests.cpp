@@ -24,19 +24,60 @@ int main()
     ok &= Check(PresentMonRuntimeMsiPathForModule({}).empty(),
         "empty module path returns no MSI path");
 
-    // Evidence order: service, registryPath, middlewareExists, nameValid,
-    // compatible (ABI), versionFloorMet.
-    const PresentMonRuntimeReadinessEvidence ready{ true, true, true, true, true, true };
-    ok &= Check(IsPresentMonRuntimeReady(ready),
-        "healthy compatible in-floor runtime is ready");
-    ok &= Check(!IsPresentMonRuntimeReady({ true, true, true, true, false, true }),
+    // Evidence order: service running, registryPath, middlewareExists, nameValid,
+    // compatible (ABI), versionFloorMet, service present, service start pending.
+    const PresentMonRuntimeReadinessEvidence ready{
+        true, true, true, true, true, true, true, false };
+    ok &= Check(IsPresentMonRuntimeInstallationCompatible(ready) &&
+        ClassifyPresentMonRuntimeReadiness(ready, true) ==
+            PresentMonRuntimeReadinessAction::Ready,
+        "healthy compatible in-floor runtime is ready after a live session probe");
+    ok &= Check(!IsPresentMonRuntimeInstallationCompatible(
+            { true, true, true, true, false, true }),
         "ABI-incompatible runtime is not ready");
-    ok &= Check(!IsPresentMonRuntimeReady({ false, true, true, true, true, true }),
+    ok &= Check(!IsPresentMonRuntimeInstallationCompatible(
+            { false, true, true, true, true, true }),
         "missing service is not ready");
-    ok &= Check(!IsPresentMonRuntimeReady({ true, false, true, true, true, true }),
+    ok &= Check(!IsPresentMonRuntimeInstallationCompatible(
+            { true, false, true, true, true, true }),
         "missing registry path is not ready");
-    ok &= Check(!IsPresentMonRuntimeReady({ true, true, true, true, true, false }),
+    ok &= Check(!IsPresentMonRuntimeInstallationCompatible(
+            { true, true, true, true, true, false }),
         "ABI-compatible but below the runtime version floor is not ready");
+    ok &= Check(ClassifyPresentMonRuntimeReadiness(ready, false) ==
+            PresentMonRuntimeReadinessAction::FailWithoutInstall,
+        "live session failure on an installed compatible runtime does not reinstall it");
+    const auto transientAction = ClassifyPresentMonRuntimeReadiness(ready, false,
+        IsTransientPresentMonRuntimeProbeStatus(PM_STATUS_PIPE_ERROR));
+    ok &= Check(transientAction == PresentMonRuntimeReadinessAction::WaitForReadiness &&
+        ClassifyPresentMonRuntimeReadiness(ready, true) ==
+            PresentMonRuntimeReadinessAction::Ready,
+        "a transient pipe error retries and a later successful probe becomes ready");
+    const bool mismatchIsTransient = IsTransientPresentMonRuntimeProbeStatus(
+        PM_STATUS_MIDDLEWARE_SERVICE_MISMATCH);
+    ok &= Check(!mismatchIsTransient &&
+        ClassifyPresentMonRuntimeReadiness(ready, false, mismatchIsTransient) ==
+            PresentMonRuntimeReadinessAction::FailWithoutInstall,
+        "permanent service/middleware mismatch fails without retry or reinstall");
+    const PresentMonRuntimeReadinessEvidence startPending{
+        false, true, true, true, true, true, true, true };
+    ok &= Check(ClassifyPresentMonRuntimeReadiness(startPending, false) ==
+            PresentMonRuntimeReadinessAction::WaitForReadiness,
+        "compatible installed runtime in SCM START_PENDING waits instead of launching MSI");
+    ok &= Check(ClassifyPresentMonRuntimeReadiness(ready, true) ==
+            PresentMonRuntimeReadinessAction::Ready,
+        "healthy first live probe returns ready immediately without an MSI path");
+    ok &= Check(ClassifyPostInstallReadiness(ready, true) ==
+            PresentMonRuntimePostInstallReadiness::Installed,
+        "post-install success requires compatible installed evidence and a live session");
+    ok &= Check(ClassifyPostInstallReadiness(
+            { true, true, true, true, true, false, true, false }, true) ==
+            PresentMonRuntimePostInstallReadiness::ValidationFailed,
+        "successful session cannot mask a post-install runtime below the version floor");
+    ok &= Check(ClassifyPresentMonRuntimeReadiness(
+            { true, true, true, true, true, false }, false) ==
+            PresentMonRuntimeReadinessAction::Install,
+        "runtime below the version floor uses the existing one-time MSI path");
 
     // Runtime version floor (Cleanup 3, work order 10.2). Separate from ABI.
     ok &= Check(!RuntimeVersionAtLeast({2,6,0}, {2,6,1}), "2.6.0 is below the 2.6.1 floor");

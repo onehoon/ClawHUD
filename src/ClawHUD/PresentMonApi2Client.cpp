@@ -101,6 +101,38 @@ const char* PresentMonApi2InitFailureName(PresentMonApi2InitFailure failure) noe
     }
 }
 
+const char* PresentMonApi2StatusName(PM_STATUS status) noexcept
+{
+    switch (status)
+    {
+    case PM_STATUS_SUCCESS: return "SUCCESS";
+    case PM_STATUS_FAILURE: return "FAILURE";
+    case PM_STATUS_BAD_ARGUMENT: return "BAD_ARGUMENT";
+    case PM_STATUS_BAD_HANDLE: return "BAD_HANDLE";
+    case PM_STATUS_SERVICE_ERROR: return "SERVICE_ERROR";
+    case PM_STATUS_INVALID_ETL_FILE: return "INVALID_ETL_FILE";
+    case PM_STATUS_INVALID_PID: return "INVALID_PID";
+    case PM_STATUS_ALREADY_TRACKING_PROCESS: return "ALREADY_TRACKING_PROCESS";
+    case PM_STATUS_UNABLE_TO_CREATE_NSM: return "UNABLE_TO_CREATE_NSM";
+    case PM_STATUS_INVALID_ADAPTER_ID: return "INVALID_ADAPTER_ID";
+    case PM_STATUS_OUT_OF_RANGE: return "OUT_OF_RANGE";
+    case PM_STATUS_INSUFFICIENT_BUFFER: return "INSUFFICIENT_BUFFER";
+    case PM_STATUS_PIPE_ERROR: return "PIPE_ERROR";
+    case PM_STATUS_SESSION_NOT_OPEN: return "SESSION_NOT_OPEN";
+    case PM_STATUS_MIDDLEWARE_MISSING_PATH: return "MIDDLEWARE_MISSING_PATH";
+    case PM_STATUS_NONEXISTENT_FILE_PATH: return "NONEXISTENT_FILE_PATH";
+    case PM_STATUS_MIDDLEWARE_INVALID_SIGNATURE: return "MIDDLEWARE_INVALID_SIGNATURE";
+    case PM_STATUS_MIDDLEWARE_MISSING_ENDPOINT: return "MIDDLEWARE_MISSING_ENDPOINT";
+    case PM_STATUS_MIDDLEWARE_VERSION_LOW: return "MIDDLEWARE_VERSION_LOW";
+    case PM_STATUS_MIDDLEWARE_VERSION_HIGH: return "MIDDLEWARE_VERSION_HIGH";
+    case PM_STATUS_MIDDLEWARE_SERVICE_MISMATCH: return "MIDDLEWARE_SERVICE_MISMATCH";
+    case PM_STATUS_QUERY_MALFORMED: return "QUERY_MALFORMED";
+    case PM_STATUS_MODE_MISMATCH: return "MODE_MISMATCH";
+    case PM_STATUS_FEATURE_DISABLED: return "FEATURE_DISABLED";
+    default: return "UNKNOWN";
+    }
+}
+
 std::filesystem::path PresentMonApi2AppLocalLoaderPath(
     const std::filesystem::path& modulePath)
 {
@@ -284,4 +316,48 @@ PM_STATUS PresentMonApi2Client::ConsumeFrames(PM_FRAME_QUERY_HANDLE query, std::
 { return endpoints_ && endpoints_->consumeFrames ? endpoints_->consumeFrames(query, pid, blob, count) : PM_STATUS_FAILURE; }
 PM_STATUS PresentMonApi2Client::FreeFrameQuery(PM_FRAME_QUERY_HANDLE query)
 { return endpoints_ && endpoints_->freeFrame ? endpoints_->freeFrame(query) : PM_STATUS_FAILURE; }
+
+PresentMonApi2ProbeResult ProbePresentMonApi2Session(
+    PresentMonApi2Client& client) noexcept
+{
+    PresentMonApi2ProbeResult result{};
+    if (!client.Initialize())
+    {
+        result.failure = PresentMonApi2ProbeFailure::Initialize;
+        result.initStatus = client.InitStatus();
+        result.initStatus.win32Error = client.LoaderError();
+        result.loaderPath = client.LoaderPath();
+        client.Shutdown();
+        return result;
+    }
+
+    result.openSessionStatus = client.OpenSession();
+    result.sessionReturned = client.SessionOpen();
+    if (result.openSessionStatus != PM_STATUS_SUCCESS)
+        result.failure = PresentMonApi2ProbeFailure::OpenSession;
+    else if (!result.sessionReturned)
+        result.failure = PresentMonApi2ProbeFailure::NullSession;
+
+    if (result.failure == PresentMonApi2ProbeFailure::None)
+    {
+        const PM_INTROSPECTION_ROOT* root{};
+        result.introspectionStatus = client.GetIntrospectionRoot(&root);
+        result.introspectionRootReturned = root != nullptr;
+        if (result.introspectionStatus != PM_STATUS_SUCCESS)
+            result.failure = PresentMonApi2ProbeFailure::GetIntrospectionRoot;
+        else if (!root)
+            result.failure = PresentMonApi2ProbeFailure::NullIntrospectionRoot;
+
+        if (root)
+        {
+            result.freeIntrospectionStatus = client.FreeIntrospectionRoot(root);
+            if (result.failure == PresentMonApi2ProbeFailure::None &&
+                result.freeIntrospectionStatus != PM_STATUS_SUCCESS)
+                result.failure = PresentMonApi2ProbeFailure::FreeIntrospectionRoot;
+        }
+    }
+
+    client.Shutdown();
+    return result;
+}
 }
