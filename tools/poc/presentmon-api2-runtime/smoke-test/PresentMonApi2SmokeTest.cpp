@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <string_view>
 
 struct PM_VERSION {
     std::uint16_t major;
@@ -24,6 +25,8 @@ using PmCloseSession = PM_STATUS(__cdecl*)(PM_SESSION_HANDLE);
 int main() {
     constexpr std::uint16_t expectedApiMajor = 3;
     constexpr std::uint16_t expectedApiMinor = 4;
+    constexpr std::string_view expectedBuildHash = "95d0312";
+    constexpr std::string_view expectedBuildConfig = "rel";
     HMODULE loader = LoadLibraryW(L"PresentMonAPI2Loader.dll");
     if (!loader) {
         std::cerr << "LoadLibraryW(PresentMonAPI2Loader.dll) failed: " << GetLastError() << '\n';
@@ -42,27 +45,35 @@ int main() {
     PM_VERSION version{};
     const PM_STATUS versionStatus = getApiVersion(&version);
     std::cout << "pmGetApiVersion status=" << static_cast<int>(versionStatus)
-              << " version=" << version.major << '.' << version.minor << '.' << version.patch << '\n';
+              << " version=" << version.major << '.' << version.minor << '.' << version.patch
+              << " build=" << version.hash << " config=" << version.config << '\n';
     const bool apiVersionMatches = version.major == expectedApiMajor &&
         version.minor == expectedApiMinor;
     if (!apiVersionMatches) {
         std::cerr << "Expected PresentMon API " << expectedApiMajor << '.'
                   << expectedApiMinor << '\n';
     }
+    const bool buildIdMatches = version.hash == expectedBuildHash &&
+        version.config == expectedBuildConfig;
+    if (!buildIdMatches) {
+        std::cerr << "Expected Release build " << expectedBuildHash
+                  << " (config " << expectedBuildConfig << ")\n";
+    }
 
     PM_SESSION_HANDLE session = nullptr;
     const PM_STATUS openStatus = openSession(&session);
     std::cout << "pmOpenSession status=" << static_cast<int>(openStatus) << '\n';
 
-    PM_STATUS closeStatus = PM_STATUS_SUCCESS;
+    bool sessionClosed = false;
     if (openStatus == PM_STATUS_SUCCESS && session) {
-        closeStatus = closeSession(session);
+        const PM_STATUS closeStatus = closeSession(session);
         std::cout << "pmCloseSession status=" << static_cast<int>(closeStatus) << '\n';
+        sessionClosed = closeStatus == PM_STATUS_SUCCESS;
     } else {
         std::cout << "pmCloseSession status=NOT_CALLED\n";
     }
 
     FreeLibrary(loader);
-    return versionStatus == PM_STATUS_SUCCESS && apiVersionMatches &&
-        openStatus == PM_STATUS_SUCCESS && closeStatus == PM_STATUS_SUCCESS ? 0 : 3;
+    return versionStatus == PM_STATUS_SUCCESS && apiVersionMatches && buildIdMatches &&
+        openStatus == PM_STATUS_SUCCESS && session != nullptr && sessionClosed ? 0 : 3;
 }

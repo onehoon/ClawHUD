@@ -39,15 +39,16 @@ int main()
         "ABI-compatible but below the runtime version floor is not ready");
 
     // Runtime version floor (Cleanup 3, work order 10.2). Separate from ABI.
-    ok &= Check(RuntimeVersionAtLeast({2,6,0}, {2,6,0}), "2.6.0 >= 2.6.0");
-    ok &= Check(RuntimeVersionAtLeast({2,6,1}, {2,6,0}), "2.6.1 >= 2.6.0");
-    ok &= Check(RuntimeVersionAtLeast({2,7,0}, {2,6,0}), "2.7.0 >= 2.6.0");
-    ok &= Check(RuntimeVersionAtLeast({3,0,0}, {2,6,0}), "3.0.0 >= 2.6.0");
-    ok &= Check(!RuntimeVersionAtLeast({2,5,1}, {2,6,0}), "2.5.1 < 2.6.0");
-    ok &= Check(!RuntimeVersionAtLeast({2,5,99}, {2,6,0}), "2.5.99 < 2.6.0");
+    ok &= Check(!RuntimeVersionAtLeast({2,6,0}, {2,6,1}), "2.6.0 is below the 2.6.1 floor");
+    ok &= Check(!RuntimeVersionAtLeast({2,5,1}, {2,6,1}), "2.5.1 is below the 2.6.1 floor");
+    ok &= Check(!RuntimeVersionAtLeast({2,5,99}, {2,6,1}), "2.5.99 is below the 2.6.1 floor");
+    ok &= Check(RuntimeVersionAtLeast({2,6,1}, {2,6,1}), "2.6.1 meets the 2.6.1 floor");
+    ok &= Check(RuntimeVersionAtLeast({2,6,2}, {2,6,1}), "2.6.2 is above the 2.6.1 floor");
+    ok &= Check(RuntimeVersionAtLeast({2,7,0}, {2,6,1}), "2.7.0 is above the 2.6.1 floor");
+    ok &= Check(RuntimeVersionAtLeast({3,0,0}, {2,6,1}), "3.0.0 is above the 2.6.1 floor");
     {
         const auto required = RequiredPresentMonRuntimeVersion();
-        ok &= Check(required.major == 2 && required.minor == 6 && required.patch == 0,
+        ok &= Check(required.major == 2 && required.minor == 6 && required.patch == 1,
             "required runtime version tracks the CMake PRESENTMON_VERSION pin");
     }
 
