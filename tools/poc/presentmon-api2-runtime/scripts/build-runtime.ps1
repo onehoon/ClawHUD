@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$BuildRoot = 'D:\temp\ClawHUD-presentmon-api2-runtime-build',
-    [string]$UpstreamRoot = 'D:\temp\PresentMon-v2.6.0-clawhud-poc',
+    [string]$BuildRoot = 'D:\temp\ClawHUD-presentmon-api2-runtime-build-2.6.1',
+    [string]$UpstreamRoot = 'D:\temp\PresentMon-v2.6.1-clawhud-poc',
     [string]$Configuration = 'Release',
     [string]$WixBin = ''
 )
@@ -19,6 +19,9 @@ Write-Output "PresentMonRuntimeVersion=$presentMonVersion"
 
 $prepare = Join-Path $PSScriptRoot 'prepare-upstream.ps1'
 $upstream = & $prepare -UpstreamRoot $UpstreamRoot
+if ($upstream.Tag -ne "v$presentMonVersion") {
+    throw "Pinned upstream tag is $($upstream.Tag), but CMake pins v$presentMonVersion."
+}
 if ($env:PMON_UCI_SDK_DIR) {
     throw 'PMON_UCI_SDK_DIR must be unset for the ClawHUD runtime build.'
 }
@@ -55,15 +58,16 @@ if (-not (Test-Path -LiteralPath $pocVcpkgProps)) { throw "POC vcpkg MSBuild com
 
 New-Item -ItemType Directory -Path $BuildRoot -Force | Out-Null
 $solutionDir = "$($upstream.Path)\"
-# The v2.6.0 manifest dependencies are installed before this script with the
+# The v2.6.1 manifest dependencies are installed before this script with the
 # same VS 2022 toolset. Do not trigger a nested manifest install per project.
 $common = @(
     '/m'
     ('/p:Configuration=' + $Configuration)
     '/p:Platform=x64'
     ('/p:PresentMonProductVersion=' + $presentMonVersion)
-    ('/p:WixToolPath=' + "$wixBin\")
-    ('/p:WixInstallPath=' + "$wixBin\")
+    ('/p:WixToolPath=' + $wixBin)
+    ('/p:WixExtDir=' + $wixBin)
+    ('/p:WixInstallPath=' + (Split-Path -Parent $wixBin))
     ('/p:WixTasksPath=' + (Join-Path $wixBin 'WixTasks.dll'))
     ('/p:WixTargetsPath=' + $wixTargets)
     ('/p:VcpkgRoot=' + "$vcpkgRoot\")
@@ -103,7 +107,7 @@ Invoke-MSBuild $wrapper @(
     '/p:Platform=x86'
     ('/p:PresentMonSharedServiceModule=' + $module.FullName)
     ('/p:PresentMonRuntimeVersion=' + $presentMonVersion)
-    ('/p:OutputPath=' + "$BuildRoot\")
+    ('/p:OutputPath=' + "$BuildRoot/")
 )
 
 $smokeDir = Join-Path $BuildRoot 'smoke-test'
@@ -126,6 +130,7 @@ Invoke-MSBuild (Join-Path $diagnosticDir 'PresentMonApi2DesktopDiagnostic.vcxpro
 
 Write-Output "BuildRoot=$BuildRoot"
 Write-Output "UpstreamCommit=$($upstream.Commit)"
+Write-Output "UpstreamTag=$($upstream.Tag)"
 Write-Output "MergeModule=$($module.FullName)"
 Write-Output "Loader=$($loader.FullName)"
 Write-Output "RuntimeMsi=$(Join-Path $BuildRoot 'ClawHUD.PresentMonRuntime.msi')"
