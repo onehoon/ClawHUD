@@ -27,13 +27,14 @@ public:
 
     void Bind(HWND messageWindow);
     void Start();
-    void Stop() noexcept;
+    void Pause() noexcept;
+    void Shutdown() noexcept;
     std::optional<LibreTelemetrySnapshot> Snapshot() const;
     void AcknowledgeNotification() noexcept;
     bool Active() const noexcept;
 
 private:
-    void Run(std::uint64_t generation) noexcept;
+    void Run() noexcept;
 
     Reader reader_;
     HWND messageWindow_{};
@@ -43,6 +44,7 @@ private:
     std::optional<LibreTelemetrySnapshot> latest_;
     std::uint64_t generation_{};
     bool active_{};
+    bool shuttingDown_{};
     bool notificationPending_{};
 };
 }

@@ -66,38 +66,69 @@ int main()
 
     std::mutex mutex;
     std::condition_variable cv;
-    int calls = 0;
+    std::atomic<int> calls{};
     bool release = false;
+    bool releaseFresh = false;
+    bool releaseShutdown = false;
     DesktopTelemetryController controller([&]() -> std::optional<LibreTelemetrySnapshot>
     {
         std::unique_lock lock(mutex);
-        ++calls;
+        const int call = ++calls;
         cv.notify_all();
-        if (calls == 1) cv.wait(lock, [&] { return release; });
-        LibreTelemetrySnapshot value; value.cpuUsagePercent = 10 + calls;
-        return calls == 2 ? std::nullopt : std::optional{value};
+        if (call == 1) cv.wait(lock, [&] { return release; });
+        if (call == 2) cv.wait(lock, [&] { return releaseFresh; });
+        if (call == 4) cv.wait(lock, [&] { return releaseShutdown; });
+        LibreTelemetrySnapshot value; value.cpuUsagePercent = 10 + call;
+        return value;
     });
     controller.Start();
     ok &= Check(WaitFor(cv, mutex, [&] { return calls == 1; }),
         "worker samples immediately");
+    std::atomic<bool> pauseReturned{};
+    std::thread pauser([&]
+    {
+        controller.Pause();
+        pauseReturned = true;
+    });
+    for (int attempt = 0; attempt < 50 && !pauseReturned; ++attempt) Sleep(10);
+    ok &= Check(pauseReturned && !controller.Active() && !controller.Snapshot(),
+        "pause returns while an in-flight reader remains blocked");
+    controller.Start();
+    ok &= Check(calls == 1, "restart leaves the existing reader in flight");
     { std::lock_guard lock(mutex); release = true; }
     cv.notify_all();
-    controller.Stop();
-    ok &= Check(!controller.Snapshot() && !controller.Active(),
-        "stop during in-flight call clears and joins");
-    controller.Start();
     ok &= Check(WaitFor(cv, mutex, [&] { return calls == 2; }),
-        "restart samples immediately");
-    controller.Stop();
-    ok &= Check(!controller.Snapshot(), "restart begins with no stale snapshot");
+        "fresh generation starts after the old request finishes");
+    ok &= Check(!controller.Snapshot(), "old in-flight result is not published");
+    { std::lock_guard lock(mutex); releaseFresh = true; }
+    cv.notify_all();
+    ok &= Check(WaitForSnapshot(controller, [&](const auto& value)
+        { return value && value->cpuUsagePercent == 12; }),
+        "old generation is discarded and fresh sample publishes");
+    pauser.join();
+    controller.Pause();
+    ok &= Check(!controller.Snapshot(), "pause clears current snapshot");
     controller.Start();
     ok &= Check(WaitForSnapshot(controller, [&](const auto& value)
         { return calls >= 3 && value && value->cpuUsagePercent == 13; }),
-        "repeated start after stop works");
+        "repeated start after pause samples immediately");
     const auto current = controller.Snapshot();
     ok &= Check(current && current->cpuUsagePercent == 13,
         "successful poll replaces prior state");
-    controller.Stop();
+    ok &= Check(WaitFor(cv, mutex, [&] { return calls == 4; }),
+        "worker continues its polling cadence");
+    std::atomic<bool> shutdownReturned{};
+    std::thread shutdowner([&]
+    {
+        controller.Shutdown();
+        shutdownReturned = true;
+    });
+    for (int attempt = 0; attempt < 30 && !shutdownReturned; ++attempt) Sleep(10);
+    ok &= Check(!shutdownReturned, "shutdown waits for the bounded in-flight read");
+    { std::lock_guard lock(mutex); releaseShutdown = true; }
+    cv.notify_all();
+    shutdowner.join();
+    ok &= Check(shutdownReturned, "shutdown joins the worker");
     ok &= Check(!controller.Snapshot(), "final stop clears snapshot");
 
     std::atomic<int> reads{};
@@ -132,6 +163,6 @@ int main()
         { return reads >= 4 && value && value->cpuUsagePercent == 44; }),
         "poll recovers after an unavailable response");
     ok &= Check(maximumConcurrent == 1, "HTTP reader calls never overlap");
-    polling.Stop();
+    polling.Shutdown();
     return ok ? 0 : 1;
 }

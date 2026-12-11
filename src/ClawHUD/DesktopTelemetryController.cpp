@@ -23,7 +23,7 @@ DesktopTelemetryController::DesktopTelemetryController(Reader reader)
 
 DesktopTelemetryController::~DesktopTelemetryController()
 {
-    Stop();
+    Shutdown();
 }
 
 void DesktopTelemetryController::Bind(HWND messageWindow)
@@ -34,30 +34,34 @@ void DesktopTelemetryController::Bind(HWND messageWindow)
 
 void DesktopTelemetryController::Start()
 {
-    if (Active())
+    std::lock_guard lock(mutex_);
+    if (shuttingDown_ || active_)
         return;
-    Stop();
-    std::uint64_t generation;
-    {
-        std::lock_guard lock(mutex_);
-        latest_.reset();
-        notificationPending_ = false;
-        active_ = true;
-        generation = ++generation_;
-    }
-    worker_ = std::thread([this, generation] { Run(generation); });
+    latest_.reset();
+    active_ = true;
+    ++generation_;
+    if (!worker_.joinable())
+        worker_ = std::thread([this] { Run(); });
+    wake_.notify_all();
 }
 
-void DesktopTelemetryController::Stop() noexcept
+void DesktopTelemetryController::Pause() noexcept
 {
     {
         std::lock_guard lock(mutex_);
-        if (!active_ && !worker_.joinable())
-            return;
         active_ = false;
         ++generation_;
         latest_.reset();
-        notificationPending_ = false;
+    }
+    wake_.notify_all();
+}
+
+void DesktopTelemetryController::Shutdown() noexcept
+{
+    Pause();
+    {
+        std::lock_guard lock(mutex_);
+        shuttingDown_ = true;
     }
     wake_.notify_all();
     if (worker_.joinable())
@@ -82,40 +86,47 @@ bool DesktopTelemetryController::Active() const noexcept
     return active_;
 }
 
-void DesktopTelemetryController::Run(std::uint64_t generation) noexcept
+void DesktopTelemetryController::Run() noexcept
 {
     std::optional<bool> lastAvailable;
     for (;;)
     {
+        std::unique_lock lock(mutex_);
+        wake_.wait(lock, [this] { return active_ || shuttingDown_; });
+        if (shuttingDown_)
+            return;
+        const auto generation = generation_;
+        lock.unlock();
+
         std::optional<LibreTelemetrySnapshot> value;
         try { value = reader_(); }
         catch (...) { value.reset(); }
 
         HWND window{};
         bool changedState{};
+        lock.lock();
+        if (shuttingDown_)
+            return;
+        if (!active_ || generation_ != generation)
+            continue;
+        changedState = !lastAvailable || static_cast<bool>(value) != *lastAvailable;
+        lastAvailable = static_cast<bool>(value);
+        latest_ = std::move(value);
+        window = messageWindow_;
+        if (window && !notificationPending_)
         {
-            std::lock_guard lock(mutex_);
-            if (!active_ || generation_ != generation)
-                return;
-            changedState = !lastAvailable || static_cast<bool>(value) != *lastAvailable;
-            lastAvailable = static_cast<bool>(value);
-            latest_ = std::move(value);
-            window = messageWindow_;
-            if (window && !notificationPending_)
-            {
-                notificationPending_ = true;
-                if (!PostMessageW(window, kDesktopLibreTelemetryReadyMessage, 0, 0))
-                    notificationPending_ = false;
-            }
+            notificationPending_ = true;
+            if (!PostMessageW(window, kDesktopLibreTelemetryReadyMessage, 0, 0))
+                notificationPending_ = false;
         }
+        lock.unlock();
         if (changedState)
             RuntimeLogger::Log(RuntimeLogLevel::Info, *lastAvailable
                 ? L"[DesktopLibre] connected" : L"[DesktopLibre] unavailable");
 
-        std::unique_lock lock(mutex_);
-        if (wake_.wait_for(lock, std::chrono::seconds(1), [this, generation]
-            { return !active_ || generation_ != generation; }))
-            return;
+        lock.lock();
+        wake_.wait_for(lock, std::chrono::seconds(1), [this, generation]
+            { return shuttingDown_ || !active_ || generation_ != generation; });
     }
 }
 }

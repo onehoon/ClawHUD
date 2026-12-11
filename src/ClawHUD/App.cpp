@@ -101,7 +101,7 @@ void App::StopRuntimeSources()
     runtimeControlPipeServer_.Stop();
     CancelResumeRecovery();
     StopProductionSampling(clawhud::SamplingStopCause::AppShutdown, false);
-    desktopTelemetry_.Stop();
+    desktopTelemetry_.Shutdown();
     gameSession_.StopSources();
     if (debugObservation_)
         debugObservation_->Stop();
@@ -702,7 +702,7 @@ void App::StartProductionSampling()
 
 void App::PauseProductionSamplingForSuspend()
 {
-    desktopTelemetry_.Stop();
+    desktopTelemetry_.Pause();
     productionTelemetry_.StopSamplingTimersAndFps();
     gameSession_.StopRenderVerification(L"suspend", false);
     // Suspend is a transient gate: preserve the elevated EC helper so resume does
@@ -722,7 +722,7 @@ void App::CancelResumeRecovery()
 void App::StopProductionSampling(clawhud::SamplingStopCause cause,
     bool stopRenderVerification)
 {
-    desktopTelemetry_.Stop();
+    desktopTelemetry_.Pause();
     productionTelemetry_.StopSamplingTimersAndFps();
     if (stopRenderVerification)
         gameSession_.StopRenderVerification();
