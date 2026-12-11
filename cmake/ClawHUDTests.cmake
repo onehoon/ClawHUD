@@ -171,6 +171,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/Tma2027VrrTests.cmake")
     add_executable(ClawHUD.HudRendererTests
         tests/HudRendererTests.cpp
         src/ClawHUD/HudRenderer.cpp
+        src/ClawHUD/DesktopHudFormatter.cpp
         src/ClawHUD/RuntimeLogger.cpp
         src/ClawHUD/HudWindowGeometry.cpp
         src/ClawHUD/HudModel.cpp)

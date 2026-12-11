@@ -20,7 +20,8 @@ std::optional<std::wstring> IntegerMetric(std::optional<double> value,
 void Add(std::vector<HudTextRun>& runs, HudSegmentKind kind,
     std::wstring label, std::wstring value)
 {
-    if (!value.empty()) runs.push_back({kind, std::move(label), std::move(value)});
+    if (!value.empty()) runs.push_back({kind, std::move(label), std::move(value),
+        HudMetricReservePolicy::Desktop});
 }
 
 std::wstring Quantity(std::optional<double> value, double min, double max,

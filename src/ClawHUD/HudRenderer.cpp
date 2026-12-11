@@ -267,6 +267,7 @@ enum class HudMetricKind
     BatteryTime,
     TdpPower,
     GpuPower,
+    DesktopPower,
     FrequencyMHz,
 };
 
@@ -287,6 +288,7 @@ const wchar_t* MetricExemplar(HudMetricKind kind) noexcept
     case HudMetricKind::Vram: return L"99.9GB";
     case HudMetricKind::TdpPower: return L"35W";
     case HudMetricKind::GpuPower: return L"99W";
+    case HudMetricKind::DesktopPower: return L"999W";
     case HudMetricKind::FanRpm: return L"9999RPM";
     case HudMetricKind::BatteryTime: return L"9.9h";
     case HudMetricKind::FrequencyMHz: return L"9999MHz";
@@ -295,8 +297,17 @@ const wchar_t* MetricExemplar(HudMetricKind kind) noexcept
 }
 
 HudMetricKind MetricKindForToken(HudSegmentKind kind, std::size_t index,
-    const std::wstring& text) noexcept
+    const std::wstring& text, HudMetricReservePolicy reservePolicy) noexcept
 {
+    if (reservePolicy == HudMetricReservePolicy::Desktop &&
+        (kind == HudSegmentKind::Cpu || kind == HudSegmentKind::Gpu))
+    {
+        if (text.ends_with(L"RPM")) return HudMetricKind::FanRpm;
+        if (text.ends_with(L"MHz")) return HudMetricKind::FrequencyMHz;
+        if (text.ends_with(L"\u00B0C")) return HudMetricKind::Temperature;
+        if (text.ends_with(L"W")) return HudMetricKind::DesktopPower;
+        if (text.ends_with(L"%")) return HudMetricKind::UsagePercent;
+    }
     if (kind == HudSegmentKind::Cpu)
     {
         if (text.ends_with(L"MHz"))
@@ -331,7 +342,8 @@ std::vector<HudMetricCell> BuildMetricCells(const HudTextRun& run)
     std::wistringstream values(run.value);
     std::wstring value;
     while (values >> value)
-        cells.push_back({MetricKindForToken(run.kind, cells.size(), value), std::move(value)});
+        cells.push_back({MetricKindForToken(run.kind, cells.size(), value,
+            run.reservePolicy), std::move(value)});
     return cells;
 }
 

@@ -1,6 +1,7 @@
 #include "HudRenderer.h"
 #include "HudWindowGeometry.h"
 #include "HudPresentation.h"
+#include "DesktopHudFormatter.h"
 
 #include <dwrite.h>
 #include <d2d1_1.h>
@@ -9,6 +10,7 @@
 #include <wrl/client.h>
 
 #include <cmath>
+#include <algorithm>
 #include <initializer_list>
 #include <iostream>
 
@@ -331,6 +333,80 @@ int main()
             {L"800RPM", L"4500RPM", L"9999RPM"}, "stable Fan slot");
         sameWidth(HudSegmentKind::Battery, L"BAT",
             {L"9%", L"72%", L"100%"}, "stable Battery percent slot");
+
+        const auto desktopWidth = [&](HudSegmentKind kind, const wchar_t* label,
+            const wchar_t* value, HudFont font)
+        {
+            return MeasureWidth(renderer, {{kind, label, value,
+                HudMetricReservePolicy::Desktop}},
+                font == HudFont::SegoeUiVariable ? segoeOptions : unispaceOptions);
+        };
+        const auto checkDesktopSlot = [&](HudSegmentKind kind, const wchar_t* label,
+            std::initializer_list<const wchar_t*> values, const wchar_t* exemplar,
+            HudFont font, const char* message)
+        {
+            const float expected = desktopWidth(kind, label, exemplar, font);
+            for (const auto* value : values)
+                ok &= Check(Near(desktopWidth(kind, label, value, font), expected), message);
+        };
+        for (const auto font : {HudFont::Unispace, HudFont::SegoeUiVariable})
+        {
+            for (const auto kind : {HudSegmentKind::Cpu, HudSegmentKind::Gpu})
+            {
+                const wchar_t* label = kind == HudSegmentKind::Cpu ? L"CPU" : L"GPU";
+                checkDesktopSlot(kind, label, {L"0%", L"9%", L"99%", L"100%"},
+                    L"100%", font, "Desktop usage suffix uses 100% slot");
+                checkDesktopSlot(kind, label, {L"999MHz", L"4200MHz", L"9999MHz"},
+                    L"9999MHz", font, "Desktop frequency suffix uses 9999MHz slot");
+                checkDesktopSlot(kind, label, {L"9\u00B0C", L"67\u00B0C", L"100\u00B0C"},
+                    L"100\u00B0C", font, "Desktop temperature suffix uses 100C slot");
+                checkDesktopSlot(kind, label,
+                    {L"0W", L"9W", L"99W", L"100W", L"350W", L"999W"},
+                    L"999W", font, "Desktop power suffix uses 999W slot");
+                checkDesktopSlot(kind, label,
+                    {L"0RPM", L"9RPM", L"999RPM", L"1500RPM", L"9999RPM"},
+                    L"9999RPM", font, "Desktop fan suffix uses 9999RPM slot");
+            }
+            checkDesktopSlot(HudSegmentKind::Ram, L"RAM",
+                {L"0.1GB", L"14.5GB", L"99.9GB"}, L"99.9GB", font,
+                "Desktop RAM keeps 99.9GB slot");
+            checkDesktopSlot(HudSegmentKind::Vram, L"VRAM",
+                {L"0.1GB", L"14.5GB", L"99.9GB"}, L"99.9GB", font,
+                "Desktop VRAM keeps 99.9GB slot");
+            checkDesktopSlot(HudSegmentKind::Graphics, L"",
+                {L"9FPS", L"99FPS", L"999FPS"}, L"999FPS", font,
+                "Desktop FPS keeps 999FPS slot");
+        }
+        ok &= Check(desktopWidth(HudSegmentKind::Cpu, L"CPU", L"1000W",
+                HudFont::Unispace) > desktopWidth(HudSegmentKind::Cpu, L"CPU", L"999W",
+                HudFont::Unispace), "Desktop power expands beyond its exemplar");
+        const auto desktopPartialWidth = [&](const wchar_t* cpu, const wchar_t* gpu)
+        {
+            return MeasureWidth(renderer, {
+                {HudSegmentKind::Cpu, L"CPU", cpu, HudMetricReservePolicy::Desktop},
+                {HudSegmentKind::Gpu, L"GPU", gpu, HudMetricReservePolicy::Desktop}},
+                unispaceOptions);
+        };
+        ok &= Check(Near(desktopPartialWidth(L"67\u00B0C", L"0RPM"),
+                desktopPartialWidth(L"100\u00B0C", L"9999RPM")),
+            "Desktop partial temperature and zero fan slots ignore token position");
+        LibreTelemetrySnapshot desktopTelemetry{};
+        desktopTelemetry.cpuPackageWatts = 0.0;
+        desktopTelemetry.gpuFanAverageRpm = 0.0;
+        const auto formattedDesktop = FormatDesktopHud(desktopTelemetry, 99.0);
+        ok &= Check(formattedDesktop.size() == 3 &&
+            std::all_of(formattedDesktop.begin(), formattedDesktop.end(), [](const auto& run)
+            { return run.reservePolicy == HudMetricReservePolicy::Desktop; }),
+            "Desktop formatter tags each emitted run with Desktop reserve policy");
+        const auto compactDesktop = FormatDesktopHud(std::nullopt, 99.0);
+        ok &= Check(compactDesktop.size() == 1 &&
+            compactDesktop[0].reservePolicy == HudMetricReservePolicy::Desktop,
+            "missing Desktop telemetry stays compact and FPS run is tagged");
+        ok &= Check(Near(width(HudSegmentKind::Gpu, L"GPU", L"99W"),
+                MeasureWidth(renderer, {{HudSegmentKind::Gpu, L"GPU", L"99W"}}, stableOptions)) &&
+            Near(width(HudSegmentKind::Tdp, L"TDP", L"35W"),
+                MeasureWidth(renderer, {{HudSegmentKind::Tdp, L"TDP", L"35W"}}, stableOptions)),
+            "legacy Claw GPU 99W and TDP 35W policies remain default");
         ok &= Check(width(HudSegmentKind::Graphics, L"Vulkan", L"60FPS") >
             width(HudSegmentKind::Graphics, L"DX12", L"60FPS"),
             "Graphics API labels use actual width");
