@@ -41,13 +41,16 @@ void ProductionTelemetryController::Bind(HWND messageWindow,
 
 bool ProductionTelemetryController::ConfigureDeviceSensors(
     HudSensorSupport sensors, MsiEcFanLayout fanLayout,
-    MsiEcBatteryCurrentEncoding batteryEncoding) noexcept
+    MsiEcBatteryCurrentEncoding batteryEncoding,
+    TelemetrySourcePolicy telemetrySource, bool batterySampling) noexcept
 {
     if (samplingActive_ || sensorSupportConfigured_ || ecClient_)
         return false;
     sensorSupport_ = sensors;
     fanLayout_ = fanLayout;
     batteryEncoding_ = batteryEncoding;
+    telemetrySource_ = telemetrySource;
+    batterySamplingEnabled_ = batterySampling;
     sensorSupportConfigured_ = true;
     return true;
 }
@@ -106,6 +109,9 @@ void ProductionTelemetryController::FillSnapshot(HudTelemetrySnapshot& snapshot)
     snapshot.fpsSamplingTargetActive = ResolveProductionFpsTargetPid(
         visibilityMode_, alwaysFpsTarget_.TargetProcessId(),
         inGameForegroundProcessId_) != 0;
+    if (!UsesClawHardwareTelemetry(telemetrySource_) ||
+        !batterySamplingEnabled_)
+        return;
     if (latestPower_)
     {
         snapshot.batteryPercent = latestPower_->batteryPercent;
@@ -117,6 +123,8 @@ void ProductionTelemetryController::FillSnapshot(HudTelemetrySnapshot& snapshot)
 
 MsiEcHudTelemetry ProductionTelemetryController::ReadEcTelemetry()
 {
+    if (!UsesClawHardwareTelemetry(telemetrySource_))
+        return {};
     // Session-level failures only abort the current sample. EcHelperClient has
     // already closed its own broken transport and kept the launch attempt
     // consumed, so this controller must not call Close() here: that would re-arm
@@ -134,6 +142,8 @@ MsiEcHudTelemetry ProductionTelemetryController::ReadEcTelemetry()
 
 void ProductionTelemetryController::SampleSystemEc()
 {
+    if (!UsesClawHardwareTelemetry(telemetrySource_))
+        return;
     if (a8AdlxPowerSession_.Enabled())
     {
         AdlxPowerReadResult result;
@@ -221,6 +231,9 @@ void ProductionTelemetryController::SampleSystemEc()
 
 void ProductionTelemetryController::SampleBattery()
 {
+    if (!batterySamplingEnabled_ ||
+        !UsesClawHardwareTelemetry(telemetrySource_))
+        return;
     latestPower_ = ReadWindowsPowerTelemetry();
     if (a8TelemetryEvidence_.Enabled())
         LogA8TelemetryEvidence(a8TelemetryEvidence_.ObserveBattery(latestPower_,
@@ -267,6 +280,8 @@ void ProductionTelemetryController::StartBaseSampling()
         return;
     samplingActive_ = true;
     Log(L"Production telemetry sampling started");
+    if (!UsesClawHardwareTelemetry(telemetrySource_))
+        return;
     SampleSystemEc();
     SetTimer(messageWindow_, kEcHudTimerId, kUsageSamplingIntervalMs, nullptr);
     SampleBattery();

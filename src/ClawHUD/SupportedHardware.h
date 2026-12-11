@@ -20,6 +20,17 @@ enum class HudGpuVendor
     Nvidia,
 };
 
+enum class TelemetrySourcePolicy
+{
+    Claw,
+    DesktopLibre,
+};
+
+constexpr bool UsesClawHardwareTelemetry(TelemetrySourcePolicy policy) noexcept
+{
+    return policy == TelemetrySourcePolicy::Claw;
+}
+
 enum class MsiEcFanLayout
 {
     DualTach,
@@ -48,6 +59,8 @@ struct HudDeviceCapabilities
     MsiEcFanLayout msiEcFanLayout{ MsiEcFanLayout::DualTach };
     MsiEcBatteryCurrentEncoding msiEcBatteryCurrentEncoding{
         MsiEcBatteryCurrentEncoding::SignedTwosComplement };
+    TelemetrySourcePolicy telemetrySource{ TelemetrySourcePolicy::Claw };
+    bool batterySampling{ true };
 };
 
 struct HudDeviceIdentity
@@ -83,6 +96,8 @@ HudDeviceSelection ResolveHudDevice(
     std::span<const HudDeviceModel> models) noexcept;
 HudDeviceSelection ResolveHudDevice(HudDeviceIdentity identity) noexcept;
 bool IsHudDeviceSelectionAdmitted(const HudDeviceSelection& selection) noexcept;
+bool IsHudDeviceSupportedInLaunchMode(
+    const HudDeviceSelection& selection, bool managed) noexcept;
 // The selected model is the sole authority for production Intel VRR Fix. The
 // admission bit is included so an unadmitted catalog candidate cannot grant it.
 bool SupportsIntelVrrFix(const HudDeviceModel* model) noexcept;

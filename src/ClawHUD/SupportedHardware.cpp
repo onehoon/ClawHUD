@@ -27,6 +27,16 @@ constexpr clawhud::HudDeviceCapabilities kMsiAmdCandidateCapabilities{
     clawhud::MsiEcBatteryCurrentEncoding::OnesComplement,
 };
 
+constexpr clawhud::HudDeviceCapabilities kDesktopLibreCapabilities{
+    clawhud::HudGpuVendor::Nvidia,
+    {},
+    false,
+    clawhud::MsiEcFanLayout::DualTach,
+    clawhud::MsiEcBatteryCurrentEncoding::SignedTwosComplement,
+    clawhud::TelemetrySourcePolicy::DesktopLibre,
+    false,
+};
+
 constexpr clawhud::HudDeviceModel kHudDeviceModels[] =
 {
     { "msi.claw.a2vm.7", "msi", "msi.claw", "MSI Claw A2VM 7",
@@ -37,6 +47,11 @@ constexpr clawhud::HudDeviceModel kHudDeviceModels[] =
         L"MS-1T91", {}, true, kMsiIntelCapabilities },
     { "msi.claw.bz2em", "msi", "msi.claw", "MSI Claw BZ2EM",
         L"MS-1T8K", {}, true, kMsiAmdCandidateCapabilities },
+    // Observed on the owner's desktop. Keep this manufacturer-scoped; board
+    // admission does not claim all CPU/GPU combinations are supported.
+    { "gigabyte.b650m-k.desktop", "gigabyte", "desktop.gigabyte.am5",
+        "Gigabyte B650M K Desktop", L"B650M K",
+        L"Gigabyte Technology Co., Ltd.", true, kDesktopLibreCapabilities },
 };
 
 std::wstring_view TrimWhitespace(std::wstring_view value) noexcept
@@ -222,6 +237,14 @@ bool IsHudDeviceSelectionAdmitted(const HudDeviceSelection& selection) noexcept
 {
     return selection.status == HardwareSupport::Supported && selection.model != nullptr &&
         selection.model->admittedToProduction;
+}
+
+bool IsHudDeviceSupportedInLaunchMode(
+    const HudDeviceSelection& selection, bool managed) noexcept
+{
+    return IsHudDeviceSelectionAdmitted(selection) &&
+        !(managed && selection.model->capabilities.telemetrySource ==
+            TelemetrySourcePolicy::DesktopLibre);
 }
 
 bool SupportsIntelVrrFix(const HudDeviceModel* model) noexcept

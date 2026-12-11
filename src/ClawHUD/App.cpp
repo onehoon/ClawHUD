@@ -153,6 +153,10 @@ int App::Run()
     const auto deviceSelection = DetectSupportedHudDevice();
     auto hardware = deviceSelection.status;
     if (hardware == HardwareSupport::Supported &&
+        !clawhud::IsHudDeviceSupportedInLaunchMode(deviceSelection,
+            launchMode_ == clawhud::LaunchMode::Managed))
+        hardware = HardwareSupport::Unsupported;
+    if (hardware == HardwareSupport::Supported &&
         !clawhud::IsHudDeviceSelectionAdmitted(deviceSelection))
     {
         clawhud::RuntimeLogger::Log(clawhud::RuntimeLogLevel::Error,
@@ -192,7 +196,9 @@ int App::Run()
     if (!productionTelemetry_.ConfigureDeviceSensors(
             selectedHudDeviceModel_->capabilities.sensors,
             selectedHudDeviceModel_->capabilities.msiEcFanLayout,
-            selectedHudDeviceModel_->capabilities.msiEcBatteryCurrentEncoding))
+            selectedHudDeviceModel_->capabilities.msiEcBatteryCurrentEncoding,
+            selectedHudDeviceModel_->capabilities.telemetrySource,
+            selectedHudDeviceModel_->capabilities.batterySampling))
     {
         clawhud::RuntimeLogger::Log(clawhud::RuntimeLogLevel::Error,
             L"EC sensor policy could not be configured before sampling");
