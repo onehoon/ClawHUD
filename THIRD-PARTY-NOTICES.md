@@ -114,3 +114,12 @@ OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
 OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+# nlohmann/json
+
+ClawHUD uses nlohmann/json v3.11.3 for parsing the local LibreHardwareMonitor
+JSON response. CMake fetches the pinned release archive with SHA-256
+`D6C65ACA6B1ED68E7A182F4757257B107AE403032760ED6EF121C9D55E81757D` at
+configure time. It is a build-time header-only dependency and adds no runtime
+installer dependency. The upstream project is licensed under MIT:
+https://github.com/nlohmann/json/blob/v3.11.3/LICENSE.MIT

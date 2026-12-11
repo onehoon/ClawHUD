@@ -1,6 +1,8 @@
 # Shared production source membership for ClawHUD.exe.
 set(CLAWHUD_RUNTIME_SOURCES
 src/ClawHUD/main.cpp
+    src/ClawHUD/LibreHttpClient.cpp
+    src/ClawHUD/LibreSensorParser.cpp
     src/ClawHUD/A8TelemetryEvidence.cpp
     src/ClawHUD/AmdAdlxPowerTelemetry.cpp
     src/resources/ClawHUD.rc
