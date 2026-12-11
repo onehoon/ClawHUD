@@ -70,9 +70,16 @@ std::optional<std::string> GetBody()
 
 std::optional<LibreTelemetrySnapshot> ReadLibreTelemetry(std::string* responseBody) noexcept
 {
+    return ReadLibreTelemetryWithBodyReader(&GetBody, responseBody);
+}
+
+std::optional<LibreTelemetrySnapshot> ReadLibreTelemetryWithBodyReader(
+    LibreBodyReader reader, std::string* responseBody) noexcept
+{
     try
     {
-        const auto body = GetBody();
+        if (!reader) return std::nullopt;
+        const auto body = reader();
         if (!body) return std::nullopt;
         if (responseBody) *responseBody = *body;
         return ParseLibreTelemetryResponse(200, *body);

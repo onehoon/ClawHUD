@@ -17,6 +17,7 @@ namespace
 {
 using Json = nlohmann::json;
 constexpr std::size_t kMaximumBodyBytes = 4 * 1024 * 1024;
+constexpr std::string_view kCelsiusUnit = "\xC2\xB0" "C";
 
 struct Sensor
 {
@@ -117,7 +118,7 @@ std::optional<LibreTelemetrySnapshot> Parse(std::string_view body)
         if (!v) return false; result.cpuClockMHz = v; return true;
     });
     FirstMatch(sensors, [&](const Sensor& s) {
-        auto v = Quantity(s, "Temperature", "Core (Tctl/Tdie)", "/amdcpu/0", "/amdcpu/0/temperature/2", "°C");
+        auto v = Quantity(s, "Temperature", "Core (Tctl/Tdie)", "/amdcpu/0", "/amdcpu/0/temperature/2", kCelsiusUnit);
         if (!v) return false; result.cpuTemperatureCelsius = v; return true;
     });
     FirstMatch(sensors, [&](const Sensor& s) {
@@ -138,7 +139,7 @@ std::optional<LibreTelemetrySnapshot> Parse(std::string_view body)
         if (!v) return false; result.gpuClockMHz = v; return true;
     });
     FirstMatch(sensors, [&](const Sensor& s) {
-        auto v = Quantity(s, "Temperature", "GPU Core", "/gpu-nvidia/0", "/gpu-nvidia/0/temperature/0", "°C");
+        auto v = Quantity(s, "Temperature", "GPU Core", "/gpu-nvidia/0", "/gpu-nvidia/0/temperature/0", kCelsiusUnit);
         if (!v) return false; result.gpuTemperatureCelsius = v; return true;
     });
     FirstMatch(sensors, [&](const Sensor& s) {

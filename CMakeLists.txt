@@ -12,9 +12,7 @@ include(FetchContent)
 FetchContent_Declare(nlohmann_json
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
     URL_HASH SHA256=D6C65ACA6B1ED68E7A182F4757257B107AE403032760ED6EF121C9D55E81757D
-    # This Windows CMake install has no CA bundle; the pinned archive hash
-    # verifies the downloaded content when certificate validation is unavailable.
-    TLS_VERIFY OFF
+    TLS_VERIFY ON
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(nlohmann_json)
 
