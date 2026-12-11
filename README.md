@@ -1,8 +1,8 @@
 # ClawHUD
 
-ClawHUD is a lightweight performance HUD for supported **MSI Claw** handhelds on **Windows 11**.
+ClawHUD is a lightweight performance HUD for supported **MSI Claw** handhelds and selected **desktop PCs** on **Windows 11**.
 
-It displays FPS, CPU/GPU telemetry, memory usage, fan speed, power, and battery information without injecting into games or hooking their rendering pipeline. The production HUD is designed around preserving **VRR** compatibility.
+It displays FPS, CPU/GPU telemetry, memory usage, fan speed, power, and battery information on supported handhelds without injecting into games or hooking their rendering pipeline. The production HUD is designed around preserving **VRR** compatibility.
 
 <img width="1800" height="1200" alt="111020051792593" src="https://github.com/user-attachments/assets/11702ed8-436b-404d-a8ad-5278421ffdd7" />
 
@@ -12,7 +12,7 @@ It displays FPS, CPU/GPU telemetry, memory usage, fan speed, power, and battery 
 
 ## Supported devices
 
-ClawHUD currently supports only the following MSI Claw models:
+### MSI Claw
 
 | Device | Board ID | GPU |
 | --- | --- | --- |
@@ -21,7 +21,15 @@ ClawHUD currently supports only the following MSI Claw models:
 | MSI Claw 8 EX AI+ | `MS-1T91` | Intel Arc |
 | MSI Claw A8 BZ2EM | `MS-1T8K` | AMD |
 
-**Windows 11 x64** is required. ClawHUD uses the device's Intel Arc or AMD GPU as appropriate; telemetry availability depends on the GPU driver and PresentMon API2 support.
+### Desktop (initial support)
+
+| Motherboard | Reference CPU | Reference GPU |
+| --- | --- | --- |
+| Gigabyte B650M K | AMD Ryzen 5 7600 | NVIDIA GeForce RTX 4070 SUPER |
+
+Desktop support is currently limited to the admitted motherboard profile and the reference single-GPU configuration above. Other CPU/GPU combinations and multi-GPU systems are not validated or officially supported. Desktop is supported in standalone mode only, not SteamAddon managed mode.
+
+**Windows 11 x64** is required for both profiles. Telemetry availability depends on hardware, drivers, and the applicable telemetry source.
 
 ClawHUD checks the baseboard ID at startup. Unsupported devices are rejected instead of running with unverified hardware behavior.
 
@@ -49,7 +57,9 @@ ClawHUD runs from the system tray. Open **Settings** from the tray icon to confi
 
 ## Telemetry
 
-ClawHUD combines PresentMon API2, Windows telemetry, and MSI-specific EC telemetry.
+### MSI Claw telemetry
+
+ClawHUD combines PresentMon API2, Windows telemetry, and MSI-specific EC telemetry on supported handhelds.
 
 | HUD item | Displayed information | Source |
 | --- | --- | --- |
@@ -65,6 +75,29 @@ ClawHUD combines PresentMon API2, Windows telemetry, and MSI-specific EC telemet
 MSI EC telemetry is read through ClawHUD's narrowly scoped read-only EC helper. On the exact MSI Claw A8 BZ2EM (`MS-1T8K`), EC access includes CPU temperature, the first fan tachometer, and DC-only battery current/voltage for the existing remaining-time estimator. The A8 battery decoder uses MSI's statically reconstructed one's-complement current format; its raw semantics and scale remain unverified on physical A8 hardware. The first discharge-power sample and first estimator result are recorded once in the ordinary log, including when debug logging is disabled. A8 legacy HUD `TDP` is ADLX GPU `GPUPower()`; battery-system discharge power is a separate EC measurement used only for BAT remaining time. The two values are not interchangeable or added together. The legacy TDP label does not establish whole-APU package-power semantics. See [MSI EC Telemetry Reference](docs/MSI_EC_TELEMETRY_REFERENCE.md) for implementation details.
 
 Missing telemetry is never reported as a synthetic numeric zero. Most devices omit unavailable metric groups; the A8 HUD marks unavailable metrics with `--` placeholders.
+
+### Desktop telemetry
+
+Desktop hardware metrics are read from LibreHardwareMonitor independently of the MSI Claw telemetry path. PresentMon API2 remains the FPS source.
+
+| HUD item | Displayed information | Source |
+| --- | --- | --- |
+| **FPS** | Displayed FPS for the active FPS target | PresentMon API2 |
+| **CPU** | Usage, average core clock, temperature, package power, CPU fan RPM | LibreHardwareMonitor |
+| **GPU** | Usage, core clock, temperature, package power, average GPU fan RPM | LibreHardwareMonitor |
+| **RAM** | System memory used | LibreHardwareMonitor |
+| **VRAM** | GPU memory used | LibreHardwareMonitor |
+
+CPU and GPU power and fan speeds are displayed within their respective sections. GPU fan RPM is the average of available valid GPU fan readings, including zero. On the B650M K profile, motherboard Fan #1 is mapped to the CPU fan; system fans are not displayed. Desktop has no separate TDP, FAN, or BAT section.
+
+#### Desktop setup
+
+1. Install [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) and [PawnIO](https://pawnio.eu/) separately.
+2. Run LibreHardwareMonitor and enable **Remote Web Server** with port **8085**.
+3. Confirm that [http://127.0.0.1:8085/data.json](http://127.0.0.1:8085/data.json) returns sensor data.
+4. Run ClawHUD using the normal standalone installation.
+
+Keep LibreHardwareMonitor running while using desktop hardware telemetry. ClawHUD does not install, update, or manage LibreHardwareMonitor or PawnIO. It reads the fixed local endpoint in the background and automatically retries while HUD sampling is active. Missing readings are omitted; if Libre is unavailable, FPS remains independent and can still be displayed when available. The existing ClawHUD PresentMon runtime installation is unchanged.
 
 ### FPS and Intel XeFG
 
@@ -90,7 +123,7 @@ The implementation intentionally avoids continuous process polling for game dete
 
 Settings opens from the system tray as a single compact page. There are no separate Settings, Tweaks, or About tabs.
 
-The page is organized into five simple cards:
+The page contains the following cards, with Intel VRR Range Fix shown only on supported devices:
 
 1. **HUD** — Enable HUD and choose `In-game only` or `Always`.
 2. **Appearance** — HUD size, font, and Left / Center / Right alignment.
@@ -120,7 +153,7 @@ The tweak is enabled by default in the current development build.
 
 ## PresentMon runtime
 
-ClawHUD uses **PresentMon API2** for FPS and CPU/GPU telemetry.
+ClawHUD uses **PresentMon API2** for FPS on both profiles and CPU/GPU telemetry on MSI Claw. Desktop hardware telemetry comes from LibreHardwareMonitor.
 
 A compatible PresentMon API2 shared-service runtime is required. ClawHUD checks for it at startup and:
 
@@ -163,7 +196,9 @@ ClawHUD is still under active development.
 
 Current limitations include:
 
-- Only the supported MSI Claw board IDs listed above are accepted.
+- Only the supported hardware profiles listed above are accepted.
+- Desktop support is initially limited to the reference configuration; other combinations and multi-GPU systems are not validated.
+- Desktop sensor mapping has been checked against live Libre data; full desktop HUD visual, game-FPS, and suspend/resume validation remains pending.
 - Game detection may fail with some games, launchers, or unusual foreground-window behavior.
 - Individual telemetry values may be unavailable depending on the current hardware/driver state.
 - PresentMon may not observe every driver-generated XeFG output frame in some Intel XeFG configurations.
