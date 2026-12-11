@@ -52,7 +52,9 @@ public:
     bool ConfigureDeviceSensors(HudSensorSupport sensors,
         MsiEcFanLayout fanLayout = MsiEcFanLayout::DualTach,
         MsiEcBatteryCurrentEncoding batteryEncoding =
-            MsiEcBatteryCurrentEncoding::SignedTwosComplement) noexcept;
+            MsiEcBatteryCurrentEncoding::SignedTwosComplement,
+        TelemetrySourcePolicy telemetrySource = TelemetrySourcePolicy::Claw,
+        bool batterySampling = true) noexcept;
     bool ConfigureA8TelemetryEvidence(bool enabled) noexcept;
     bool ConfigureA8AdlxPower(bool enabled) noexcept;
     void InitializeA8TelemetryEvidence();
@@ -117,6 +119,8 @@ private:
     MsiEcFanLayout fanLayout_{ MsiEcFanLayout::DualTach };
     MsiEcBatteryCurrentEncoding batteryEncoding_{
         MsiEcBatteryCurrentEncoding::SignedTwosComplement };
+    TelemetrySourcePolicy telemetrySource_{ TelemetrySourcePolicy::Claw };
+    bool batterySamplingEnabled_{ true };
     bool sensorSupportConfigured_{};
     HudTelemetryAggregator aggregator_;
     std::optional<WindowsPowerTelemetry> latestPower_;

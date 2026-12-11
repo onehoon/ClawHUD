@@ -1,6 +1,7 @@
 #include "SupportedHardware.h"
 #include "A8TelemetryEvidence.h"
 
+#include <algorithm>
 #include <iostream>
 
 namespace
@@ -27,10 +28,20 @@ int main()
     using clawhud::SupportsIntelVrrFix;
 
     const auto productionModels = HudDeviceModelCatalog();
-    ok &= Check(productionModels.size() == 4,
-        "catalog retains all four exact MSI model identities");
+    ok &= Check(productionModels.size() == 5,
+        "catalog retains all four exact MSI identities and the scoped desktop model");
     ok &= Check(IsHudDeviceModelCatalogValid(productionModels),
         "production catalog identities are unique");
+    const auto legacyMsiCapabilitiesPreserved = [](const HudDeviceModel& model)
+    {
+        return model.vendorId == "msi" && model.admittedToProduction &&
+            model.capabilities.telemetrySource == clawhud::TelemetrySourcePolicy::Claw &&
+            model.capabilities.batterySampling;
+    };
+    const auto msiModelCount = std::count_if(productionModels.begin(), productionModels.end(),
+        legacyMsiCapabilitiesPreserved);
+    ok &= Check(msiModelCount == 4,
+        "all four existing MSI profiles remain admitted with legacy telemetry and battery policy");
     const HudDeviceModel* a8Candidate = nullptr;
     for (const auto& model : productionModels)
     {
@@ -119,6 +130,41 @@ int main()
         "normalized A8 board resolves to the same model");
     ok &= Check(!SupportsIntelVrrFix(a8.model) && !SupportsIntelVrrFix(nullptr),
         "A8 and missing model cannot enable Intel VRR");
+
+    const auto desktop = ResolveHudDevice({
+        L"B650M K", L"Gigabyte Technology Co., Ltd." });
+    ok &= Check(IsHudDeviceSelectionAdmitted(desktop) &&
+        desktop.model->modelId == "gigabyte.b650m-k.desktop" &&
+        desktop.model->familyId == "desktop.gigabyte.am5" &&
+        desktop.model->capabilities.expectedGpuVendor == HudGpuVendor::Nvidia &&
+        desktop.model->capabilities.telemetrySource ==
+            clawhud::TelemetrySourcePolicy::DesktopLibre &&
+        !desktop.model->capabilities.batterySampling &&
+        !desktop.model->capabilities.sensors.msiCpuTemperature &&
+        !desktop.model->capabilities.sensors.msiFanRpm &&
+        !desktop.model->capabilities.sensors.msiCpuPackagePower &&
+        !desktop.model->capabilities.sensors.msiBatteryDischarge &&
+        !desktop.model->capabilities.intelVrrFix &&
+        !SupportsIntelVrrFix(desktop.model),
+        "exact Gigabyte desktop profile disables Claw EC, battery, and Intel VRR policy");
+    ok &= Check(!clawhud::IsHudDeviceSupportedInLaunchMode(desktop, true) &&
+        clawhud::IsHudDeviceSupportedInLaunchMode(desktop, false),
+        "desktop profile is standalone-only while existing model admission remains mode-agnostic");
+    const auto wrongDesktopManufacturer = ResolveHudDevice({
+        L"B650M K", L"Other Manufacturer" });
+    const auto missingDesktopManufacturer = ResolveHudDevice({ L"B650M K", {} });
+    const auto unknownDesktop = ResolveHudDevice({
+        L"B650M K WIFI", L"Gigabyte Technology Co., Ltd." });
+    ok &= Check(wrongDesktopManufacturer.status == HardwareSupport::Unsupported &&
+        !wrongDesktopManufacturer.model &&
+        missingDesktopManufacturer.status == HardwareSupport::Indeterminate &&
+        unknownDesktop.status == HardwareSupport::Unsupported,
+        "desktop rejects wrong/unknown boards and treats missing manufacturer as indeterminate");
+    ok &= Check(clawhud::UsesClawHardwareTelemetry(
+            clawhud::TelemetrySourcePolicy::Claw) &&
+        !clawhud::UsesClawHardwareTelemetry(
+            clawhud::TelemetrySourcePolicy::DesktopLibre),
+        "desktop sampling policy blocks every Claw hardware telemetry path");
 
     constexpr HudDeviceCapabilities kSyntheticAmdCapabilities{
         HudGpuVendor::Amd, {}, false };
