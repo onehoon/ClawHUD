@@ -8,6 +8,14 @@ if(NOT MSVC)
     message(FATAL_ERROR "ClawHUD requires MSVC and the Windows SDK")
 endif()
 
+include(FetchContent)
+FetchContent_Declare(nlohmann_json
+    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL_HASH SHA256=D6C65ACA6B1ED68E7A182F4757257B107AE403032760ED6EF121C9D55E81757D
+    TLS_VERIFY ON
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(nlohmann_json)
+
 set(CLAWHUD_VERSION "0.1.0" CACHE STRING "ClawHUD package and displayed application version")
 if(NOT CLAWHUD_VERSION MATCHES "^0\\.1\\.(0|[1-9][0-9]?[0-9]?)$")
     message(FATAL_ERROR "CLAWHUD_VERSION must match 0.1.0 through 0.1.999")
@@ -90,7 +98,7 @@ target_compile_definitions(ClawHUD PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
     CLAWHUD_UPDATE_REPOSITORY=\"https://github.com/onehoon/ClawHUD\")
 target_include_directories(ClawHUD PRIVATE src/ClawHUD src/shared src/resources "${CMAKE_BINARY_DIR}/generated")
-target_link_libraries(ClawHUD PRIVATE ClawHUD.Velopack comctl32 shell32 user32 gdi32 bcrypt winmm dwmapi delayimp d3d11 dxgi dcomp d2d1 dwrite powrprof advapi32 wbemuuid ole32 oleaut32 propsys winhttp)
+target_link_libraries(ClawHUD PRIVATE ClawHUD.Velopack nlohmann_json::nlohmann_json comctl32 shell32 user32 gdi32 bcrypt winmm dwmapi delayimp d3d11 dxgi dcomp d2d1 dwrite powrprof advapi32 wbemuuid ole32 oleaut32 propsys winhttp)
 target_link_options(ClawHUD PRIVATE "/DELAYLOAD:velopack_libc.dll")
 set_target_properties(ClawHUD PROPERTIES CXX_EXTENSIONS OFF)
 
