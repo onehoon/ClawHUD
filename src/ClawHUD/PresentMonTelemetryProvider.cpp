@@ -63,7 +63,8 @@ bool PresentMonTelemetryProvider::ConfigureExpectedGpuVendor(
     gpuVendorConfigured_ = true;
     return true;
 }
-bool PresentMonTelemetryProvider::Initialize()
+bool PresentMonTelemetryProvider::Initialize(
+    PresentMonInitializationPolicy policy)
 {
     bool frameReady{};
     bool debugFrameReady{};
@@ -71,6 +72,7 @@ bool PresentMonTelemetryProvider::Initialize()
     {
         std::scoped_lock lock(apiMutex_);
         ShutdownUnlocked();
+        initializationPolicy_ = policy;
         if (!client_.Initialize())
         {
             const auto status = client_.InitStatus();
@@ -129,7 +131,8 @@ bool PresentMonTelemetryProvider::Initialize()
         // unavailable rather than sampling with the wrong ETW timing.
         if (client_.SetEtwFlushPeriod(kPresentMonEtwFlushPeriodMs) == PM_STATUS_SUCCESS)
             processTelemetry_.Initialize(client_, capabilities_);
-        systemTelemetry_.Initialize(client_, capabilities_, expectedGpuVendor_);
+        if (ShouldInitializePresentMonSystemTelemetry(initializationPolicy_))
+            systemTelemetry_.Initialize(client_, capabilities_, expectedGpuVendor_);
         frameReady = frameTelemetry_.Initialize(client_, capabilities_);
         debugFrameReady = debugFrameTelemetry_.Initialize(client_, capabilities_);
         frameInitDiagnostic = frameTelemetry_.TakePendingDiagnostic();

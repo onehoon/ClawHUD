@@ -297,13 +297,19 @@ int App::Run()
             clawhud::RuntimeLogger::Log(clawhud::RuntimeLogLevel::Warn,
                 L"RegisterHotKey(F8) failed; continuing without the global HUD toggle");
     }
-    const bool providerReady = presentMonTelemetryProvider_.Initialize();
+    const auto presentMonPolicy = launchMode_ == clawhud::LaunchMode::Managed
+        ? clawhud::PresentMonInitializationPolicy::FpsOnlyDesktop
+        : clawhud::PresentMonInitializationPolicy::FullClaw;
+    const bool providerReady = presentMonTelemetryProvider_.Initialize(presentMonPolicy);
     productionTelemetry_.InitializeA8TelemetryEvidence();
     Log(L"[PresentMon] providerReady=" + std::to_wstring(providerReady) +
         L" processReady=" + std::to_wstring(
             presentMonTelemetryProvider_.ProcessReady()) +
         L" systemReady=" + std::to_wstring(
-            presentMonTelemetryProvider_.SystemReady()));
+            presentMonTelemetryProvider_.SystemReady()) +
+        L" systemTelemetryPolicy=" +
+        (clawhud::ShouldInitializePresentMonSystemTelemetry(presentMonPolicy)
+            ? L"full" : L"skipped-desktop"));
     if (!gameSession_.StartForegroundTracking())
     {
         if (launchMode_ == clawhud::LaunchMode::Managed)

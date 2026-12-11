@@ -965,6 +965,13 @@ void CheckSystemTelemetry(bool& ok)
 
 int main()
 {
+    bool policyOk = true;
+    policyOk &= ShouldInitializePresentMonSystemTelemetry(
+        PresentMonInitializationPolicy::FullClaw);
+    policyOk &= !ShouldInitializePresentMonSystemTelemetry(
+        PresentMonInitializationPolicy::FpsOnlyDesktop);
+    if (!Check(policyOk, "Desktop FPS-only policy skips system hardware telemetry"))
+        return 1;
     bool ok = true;
     CheckQueryPlanning(ok);
     CheckDecoding(ok);
