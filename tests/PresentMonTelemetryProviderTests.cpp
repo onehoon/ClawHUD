@@ -970,6 +970,11 @@ int main()
         PresentMonInitializationPolicy::FullClaw);
     policyOk &= !ShouldInitializePresentMonSystemTelemetry(
         PresentMonInitializationPolicy::FpsOnlyDesktop);
+    policyOk &= PresentMonInitializationPolicyFor(
+        TelemetrySourcePolicy::Claw) == PresentMonInitializationPolicy::FullClaw;
+    policyOk &= PresentMonInitializationPolicyFor(
+        TelemetrySourcePolicy::DesktopLibre) ==
+            PresentMonInitializationPolicy::FpsOnlyDesktop;
     if (!Check(policyOk, "Desktop FPS-only policy skips system hardware telemetry"))
         return 1;
     bool ok = true;

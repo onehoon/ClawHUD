@@ -65,10 +65,6 @@ App::App(HINSTANCE instance, clawhud::LaunchMode launchMode)
     executablePath_.assign(path, length);
     LoadHudSettings();
     hudController_.SetPresentationStatisticsDiagnosticsEnabled(debugLoggingEnabled_);
-    hudController_.SetPresentationStatisticsDiagnosticPolicy(
-        launchMode_ == clawhud::LaunchMode::Managed
-            ? clawhud::HudPresentStatisticsDiagnosticPolicy::Desktop
-            : clawhud::HudPresentStatisticsDiagnosticPolicy::LegacyClaw);
     hudController_.SetRenderCallback(
         [this](bool allowHidden) { RenderProductionHud(allowHidden); });
     gameSession_.SetHooks(MakeGameSessionHooks());
@@ -189,6 +185,11 @@ int App::Run()
         return 0;
     }
     selectedHudDeviceModel_ = deviceSelection.model;
+    const bool desktopTelemetry = selectedHudDeviceModel_->capabilities.telemetrySource ==
+        clawhud::TelemetrySourcePolicy::DesktopLibre;
+    hudController_.SetPresentationStatisticsDiagnosticPolicy(desktopTelemetry
+        ? clawhud::HudPresentStatisticsDiagnosticPolicy::Desktop
+        : clawhud::HudPresentStatisticsDiagnosticPolicy::LegacyClaw);
     if (!presentMonTelemetryProvider_.ConfigureExpectedGpuVendor(
             selectedHudDeviceModel_->capabilities.expectedGpuVendor))
     {
@@ -297,9 +298,8 @@ int App::Run()
             clawhud::RuntimeLogger::Log(clawhud::RuntimeLogLevel::Warn,
                 L"RegisterHotKey(F8) failed; continuing without the global HUD toggle");
     }
-    const auto presentMonPolicy = launchMode_ == clawhud::LaunchMode::Managed
-        ? clawhud::PresentMonInitializationPolicy::FpsOnlyDesktop
-        : clawhud::PresentMonInitializationPolicy::FullClaw;
+    const auto presentMonPolicy = clawhud::PresentMonInitializationPolicyFor(
+        selectedHudDeviceModel_->capabilities.telemetrySource);
     const bool providerReady = presentMonTelemetryProvider_.Initialize(presentMonPolicy);
     productionTelemetry_.InitializeA8TelemetryEvidence();
     Log(L"[PresentMon] providerReady=" + std::to_wstring(providerReady) +
