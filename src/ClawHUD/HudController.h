@@ -77,6 +77,7 @@ public:
     void DestroyPresentation();    // release only (matches the App destructor)
     bool Recreate(bool restoreVisible);
     void Render(const HudTelemetrySnapshot& snapshot, bool allowHidden);
+    void Render(const std::vector<HudTextRun>& runs, bool allowHidden);
     HRESULT RenderRecoveryFrame(); // resume recovery: render an empty snapshot
     // --- enabled state (App owns persistence + cross-domain reactions) ----
     void MarkEnabled(bool logTransition);

@@ -102,5 +102,10 @@ LRESULT CALLBACK RuntimeMessageWindow::WindowProc(HWND window, UINT message, WPA
         self->app_.HandleRuntimeControlShutdownReady();
         return 0;
     }
+    if (message == clawhud::kDesktopLibreTelemetryReadyMessage)
+    {
+        self->app_.HandleDesktopLibreTelemetryReady();
+        return 0;
+    }
     return DefWindowProcW(window, message, wParam, lParam);
 }

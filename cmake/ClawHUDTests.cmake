@@ -4,6 +4,23 @@
 
 include("${CMAKE_CURRENT_LIST_DIR}/Tma2027VrrTests.cmake")
 
+    add_executable(ClawHUD.DesktopHudTests
+        tests/DesktopHudTests.cpp
+        src/ClawHUD/HudModel.cpp
+        src/ClawHUD/DesktopHudFormatter.cpp
+        src/ClawHUD/DesktopTelemetryController.cpp
+        src/ClawHUD/LibreHttpClient.cpp
+        src/ClawHUD/LibreSensorParser.cpp
+        src/ClawHUD/RuntimeLogger.cpp)
+    target_compile_features(ClawHUD.DesktopHudTests PRIVATE cxx_std_20)
+    target_compile_definitions(ClawHUD.DesktopHudTests PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX CLAWHUD_RUNTIME_LOGGER_TESTS)
+    target_include_directories(ClawHUD.DesktopHudTests PRIVATE src/ClawHUD)
+    target_link_libraries(ClawHUD.DesktopHudTests PRIVATE
+        nlohmann_json::nlohmann_json winhttp shell32 ole32 user32)
+    set_target_properties(ClawHUD.DesktopHudTests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME ClawHUD.DesktopHudTests COMMAND ClawHUD.DesktopHudTests)
+
     add_executable(ClawHUD.LibreTelemetryTests
         tests/LibreTelemetryTests.cpp
         src/ClawHUD/LibreHttpClient.cpp

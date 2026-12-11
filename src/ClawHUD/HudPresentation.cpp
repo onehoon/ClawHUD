@@ -257,12 +257,18 @@ HRESULT HudPresentation::Render(const HudTelemetrySnapshot& snapshot, const HudR
 {
     if (!initialized_ || !renderer_)
         return E_UNEXPECTED;
+    return Render(FormatHud(snapshot), options);
+}
+
+HRESULT HudPresentation::Render(const std::vector<HudTextRun>& runs, const HudRenderOptions& options)
+{
+    if (!initialized_ || !renderer_)
+        return E_UNEXPECTED;
     HRESULT hr = RefreshDisplayIfNeeded();
     if (FAILED(hr))
         return hr;
     const HudRenderOptions effective = BuildEffectiveHudRenderOptions(
         options, initializationOptions_, dpi_);
-    const auto runs = FormatHud(snapshot);
     if (effective.layout.backgroundMode == HudBackgroundMode::ContentWidth)
     {
         HudMeasureResult measure{};

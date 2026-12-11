@@ -17,6 +17,7 @@
 #include "GameDetection/GameSessionController.h"
 #include "PresentMonTelemetryProvider.h"
 #include "ProductionTelemetryController.h"
+#include "DesktopTelemetryController.h"
 #include "EcHelperLifetimePolicy.h"
 #include "PresentMonRuntimeBootstrap.h"
 #include "HudController.h"
@@ -64,6 +65,7 @@ public:
     void HandleRuntimeControlDispatch();
     // Main-thread handler for a delivered IPC RequestShutdown; enters Exit().
     void HandleRuntimeControlShutdownReady();
+    void HandleDesktopLibreTelemetryReady();
 
     // clawhud::IRuntimeControl — the semantic control boundary Settings frontends
     // use over Control IPC. App stays the implementation authority; these delegate
@@ -148,6 +150,7 @@ private:
     // provider above.
     clawhud::ProductionTelemetryController productionTelemetry_{
         presentMonTelemetryProvider_};
+    clawhud::DesktopTelemetryController desktopTelemetry_;
     // Owns the production game-session detector: triggers, the coordinator
     // state machine, the event sources, GameRenderVerifier, the Steam
     // RunningAppID session context, and the game-session WM_APP plumbing.
