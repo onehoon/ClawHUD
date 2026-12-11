@@ -139,7 +139,7 @@ private:
     bool presentStatisticsDiagnosticsEnabled_{};
     HudPresentStatisticsDiagnosticPolicy presentStatisticsDiagnosticPolicy_{
         HudPresentStatisticsDiagnosticPolicy::LegacyClaw};
-    bool presentStatisticsReadFailureActive_{};
+    HudPresentStatisticsFailureLog presentStatisticsFailureLog_{};
     std::atomic_bool presentStatisticsDiagnosticsActive_{};
     std::atomic_bool presentStatisticsMessagePending_{};
     HANDLE presentStatisticsAvailableEvent_{};

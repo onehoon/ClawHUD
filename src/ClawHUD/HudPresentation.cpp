@@ -614,6 +614,7 @@ HRESULT HudPresentation::InitializePresentStatisticsDiagnostics() noexcept
 
 void HudPresentation::ShutdownPresentStatisticsDiagnostics() noexcept
 {
+    presentStatisticsFailureLog_ = {};
     const bool wasActive = presentStatisticsDiagnosticsActive_.exchange(false);
     presentStatisticsMessagePending_.store(false);
     if (presentStatisticsWait_)
@@ -689,15 +690,12 @@ void HudPresentation::DrainPresentStatistics() noexcept
         const HRESULT hr = presentationManager_->GetNextPresentStatistics(&statistics);
         if (FAILED(hr))
         {
-            if (ShouldLogPresentStatisticsReadFailure(
-                presentStatisticsDiagnosticPolicy_, true,
-                presentStatisticsReadFailureActive_))
+            if (presentStatisticsFailureLog_.ShouldLog(
+                presentStatisticsDiagnosticPolicy_, static_cast<std::int32_t>(hr),
+                GetTickCount64()))
                 LogPresentStatisticsFailure(L"read-failed", L"drain", hr);
             break;
         }
-        ShouldLogPresentStatisticsReadFailure(
-            presentStatisticsDiagnosticPolicy_, false,
-            presentStatisticsReadFailureActive_);
         if (!statistics)
             break;
         ProcessPresentStatistics(statistics.Get());
