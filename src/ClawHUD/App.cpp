@@ -65,6 +65,10 @@ App::App(HINSTANCE instance, clawhud::LaunchMode launchMode)
     executablePath_.assign(path, length);
     LoadHudSettings();
     hudController_.SetPresentationStatisticsDiagnosticsEnabled(debugLoggingEnabled_);
+    hudController_.SetPresentationStatisticsDiagnosticPolicy(
+        launchMode_ == clawhud::LaunchMode::Managed
+            ? clawhud::HudPresentStatisticsDiagnosticPolicy::Desktop
+            : clawhud::HudPresentStatisticsDiagnosticPolicy::LegacyClaw);
     hudController_.SetRenderCallback(
         [this](bool allowHidden) { RenderProductionHud(allowHidden); });
     gameSession_.SetHooks(MakeGameSessionHooks());

@@ -33,7 +33,8 @@ HudPresentation::~HudPresentation()
 }
 
 HRESULT HudPresentation::Initialize(HINSTANCE instance, const HudRenderOptions& options,
-    float opacityPercent, bool enablePresentStatisticsDiagnostics)
+    float opacityPercent, bool enablePresentStatisticsDiagnostics,
+    HudPresentStatisticsDiagnosticPolicy statisticsDiagnosticPolicy)
 {
 #ifdef _DEBUG
     debugLastValidatedAlpha_ = -1;
@@ -45,6 +46,7 @@ HRESULT HudPresentation::Initialize(HINSTANCE instance, const HudRenderOptions& 
 
     instance_ = instance;
     presentStatisticsDiagnosticsEnabled_ = enablePresentStatisticsDiagnostics;
+    presentStatisticsDiagnosticPolicy_ = statisticsDiagnosticPolicy;
     initializationOptions_ = options;
     opacityPercent_ = opacityPercent;
     barPixelHeight_ = options.barPixelHeight;
@@ -450,7 +452,8 @@ HRESULT HudPresentation::RefreshDisplayIfNeeded()
     const HINSTANCE instance = instance_;
     Shutdown();
     HRESULT hr = Initialize(instance, initializationOptions_, opacityPercent_,
-        refreshPlan.enablePresentStatisticsDiagnostics);
+        refreshPlan.enablePresentStatisticsDiagnostics,
+        presentStatisticsDiagnosticPolicy_);
     if (FAILED(hr) || !refreshPlan.restoreVisibility)
         return hr;
     hr = CommitVisibility(true);
@@ -686,9 +689,15 @@ void HudPresentation::DrainPresentStatistics() noexcept
         const HRESULT hr = presentationManager_->GetNextPresentStatistics(&statistics);
         if (FAILED(hr))
         {
-            LogPresentStatisticsFailure(L"read-failed", L"drain", hr);
+            if (ShouldLogPresentStatisticsReadFailure(
+                presentStatisticsDiagnosticPolicy_, true,
+                presentStatisticsReadFailureActive_))
+                LogPresentStatisticsFailure(L"read-failed", L"drain", hr);
             break;
         }
+        ShouldLogPresentStatisticsReadFailure(
+            presentStatisticsDiagnosticPolicy_, false,
+            presentStatisticsReadFailureActive_);
         if (!statistics)
             break;
         ProcessPresentStatistics(statistics.Get());
