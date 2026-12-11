@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "HudModel.h"
+#include "HudPresentStatisticsDiagnosticPolicy.h"
 #include "HudPresentationLifecycle.h"
 #include "HudSize.h"
 
@@ -56,6 +57,9 @@ public:
     void SetRenderCallback(std::function<void(bool)> requestRender);
     void SetPresentationStatisticsDiagnosticsEnabled(bool enabled) noexcept
         { presentationStatisticsDiagnosticsEnabled_ = enabled; }
+    void SetPresentationStatisticsDiagnosticPolicy(
+        HudPresentStatisticsDiagnosticPolicy policy) noexcept
+        { presentationStatisticsDiagnosticPolicy_ = policy; }
 
     void RestoreState(const HudControllerState& state);
 
@@ -108,6 +112,8 @@ private:
     std::function<void(bool)> requestRender_;
     std::unique_ptr<HudPresentation> presentation_;
     bool presentationStatisticsDiagnosticsEnabled_{};
+    HudPresentStatisticsDiagnosticPolicy presentationStatisticsDiagnosticPolicy_{
+        HudPresentStatisticsDiagnosticPolicy::LegacyClaw};
     HudLayoutOptions options_{};
     HudFont font_{HudFont::SegoeUiVariable};
     int sizeOffset_{};

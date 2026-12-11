@@ -94,11 +94,18 @@ enum class HudSegmentKind
     Battery
 };
 
+enum class HudMetricReservePolicy
+{
+    LegacyClaw,
+    Desktop
+};
+
 struct HudTextRun
 {
     HudSegmentKind kind;
     std::wstring label;
     std::wstring value;
+    HudMetricReservePolicy reservePolicy{HudMetricReservePolicy::LegacyClaw};
 };
 
 bool ShouldShowHud(HudVisibilityMode mode, bool foregroundGameActive) noexcept;

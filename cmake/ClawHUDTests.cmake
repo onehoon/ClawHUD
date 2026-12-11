@@ -4,6 +4,7 @@
 
 include("${CMAKE_CURRENT_LIST_DIR}/Tma2027VrrTests.cmake")
 
+
     add_executable(ClawHUD.DesktopHudTests
         tests/DesktopHudTests.cpp
         src/ClawHUD/HudModel.cpp
@@ -171,6 +172,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/Tma2027VrrTests.cmake")
     add_executable(ClawHUD.HudRendererTests
         tests/HudRendererTests.cpp
         src/ClawHUD/HudRenderer.cpp
+        src/ClawHUD/DesktopHudFormatter.cpp
         src/ClawHUD/RuntimeLogger.cpp
         src/ClawHUD/HudWindowGeometry.cpp
         src/ClawHUD/HudModel.cpp)
@@ -444,6 +446,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/Tma2027VrrTests.cmake")
     target_include_directories(ClawHUD.HudPresentationLifecycleTests PRIVATE src/ClawHUD)
     set_target_properties(ClawHUD.HudPresentationLifecycleTests PROPERTIES CXX_EXTENSIONS OFF)
     add_test(NAME ClawHUD.HudPresentationLifecycleTests COMMAND ClawHUD.HudPresentationLifecycleTests)
+
+    add_executable(ClawHUD.HudPresentStatisticsDiagnosticPolicyTests
+        tests/HudPresentStatisticsDiagnosticPolicyTests.cpp)
+    target_compile_features(ClawHUD.HudPresentStatisticsDiagnosticPolicyTests PRIVATE cxx_std_20)
+    target_include_directories(ClawHUD.HudPresentStatisticsDiagnosticPolicyTests PRIVATE src/ClawHUD)
+    add_test(NAME ClawHUD.HudPresentStatisticsDiagnosticPolicyTests
+        COMMAND ClawHUD.HudPresentStatisticsDiagnosticPolicyTests)
 
     add_executable(ClawHUD.SteamRunningAppIdSourceTests
         tests/SteamRunningAppIdSourceTests.cpp

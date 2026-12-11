@@ -2,6 +2,7 @@
 
 #include "HudPresentationContract.h"
 #include "HudPresentationDiagnostics.h"
+#include "HudPresentStatisticsDiagnosticPolicy.h"
 #include "HudRenderer.h"
 #include "HudWindowGeometry.h"
 
@@ -58,7 +59,9 @@ public:
 
     HRESULT Initialize(HINSTANCE instance, const HudRenderOptions& options = {},
         float opacityPercent = 100.0f,
-        bool enablePresentStatisticsDiagnostics = false);
+        bool enablePresentStatisticsDiagnostics = false,
+        HudPresentStatisticsDiagnosticPolicy statisticsDiagnosticPolicy =
+            HudPresentStatisticsDiagnosticPolicy::LegacyClaw);
     HRESULT Render(const HudTelemetrySnapshot& snapshot, const HudRenderOptions& options);
     HRESULT Render(const std::vector<HudTextRun>& runs, const HudRenderOptions& options);
     HRESULT Show();
@@ -134,6 +137,9 @@ private:
     bool initializationLogged_{};
     bool displayChangePending_{};
     bool presentStatisticsDiagnosticsEnabled_{};
+    HudPresentStatisticsDiagnosticPolicy presentStatisticsDiagnosticPolicy_{
+        HudPresentStatisticsDiagnosticPolicy::LegacyClaw};
+    HudPresentStatisticsFailureLog presentStatisticsFailureLog_{};
     std::atomic_bool presentStatisticsDiagnosticsActive_{};
     std::atomic_bool presentStatisticsMessagePending_{};
     HANDLE presentStatisticsAvailableEvent_{};

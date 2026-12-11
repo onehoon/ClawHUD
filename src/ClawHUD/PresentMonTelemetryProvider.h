@@ -5,6 +5,7 @@
 #include "PresentMonFrameTelemetry.h"
 #include "PresentMonProcessTelemetry.h"
 #include "PresentMonSystemTelemetry.h"
+#include "PresentMonInitializationPolicy.h"
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -47,7 +48,9 @@ public:
     PresentMonTelemetryProvider(const PresentMonTelemetryProvider&) = delete;
     PresentMonTelemetryProvider& operator=(const PresentMonTelemetryProvider&) = delete;
     bool ConfigureExpectedGpuVendor(HudGpuVendor vendor) noexcept;
-    bool Initialize(); void Shutdown() noexcept;
+    bool Initialize(PresentMonInitializationPolicy policy =
+        PresentMonInitializationPolicy::FullClaw);
+    void Shutdown() noexcept;
     bool Ready() const noexcept { return ready_; }
     bool ProcessReady() const noexcept { return processTelemetry_.Ready(); }
     std::optional<PresentMonProcessSnapshot> ReadProcess(std::uint32_t processId);
@@ -95,5 +98,7 @@ private:
     bool gpuVendorConfigured_{};
     mutable std::mutex apiMutex_;
     bool ready_{};
+    PresentMonInitializationPolicy initializationPolicy_{
+        PresentMonInitializationPolicy::FullClaw};
 };
 }
