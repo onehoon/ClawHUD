@@ -1,5 +1,6 @@
 #include "App.h"
 #include "A8TelemetryEvidence.h"
+#include "DesktopHudFormatter.h"
 
 #include "SettingsFrontendLauncher.h"
 #include "Tweaks/IntelVrr/IntelVrrResultStore.h"
@@ -100,6 +101,7 @@ void App::StopRuntimeSources()
     runtimeControlPipeServer_.Stop();
     CancelResumeRecovery();
     StopProductionSampling(clawhud::SamplingStopCause::AppShutdown, false);
+    desktopTelemetry_.Stop();
     gameSession_.StopSources();
     if (debugObservation_)
         debugObservation_->Stop();
@@ -265,6 +267,7 @@ int App::Run()
         return 1;
     }
     productionTelemetry_.Bind(runtimeMessageWindow_.Window(), [this] { RenderProductionHud(); });
+    desktopTelemetry_.Bind(runtimeMessageWindow_.Window());
     gameSession_.BindMessageWindow(runtimeMessageWindow_.Window());
     if (!gameSession_.StartWindowSource())
     {
@@ -643,6 +646,14 @@ void App::RenderProductionHud(bool allowHidden)
 {
     clawhud::HudTelemetrySnapshot snapshot{};
     productionTelemetry_.FillSnapshot(snapshot);
+    if (selectedHudDeviceModel_ &&
+        selectedHudDeviceModel_->capabilities.telemetrySource ==
+            clawhud::TelemetrySourcePolicy::DesktopLibre)
+    {
+        hudController_.Render(clawhud::FormatDesktopHud(
+            desktopTelemetry_.Snapshot(), snapshot.presentMonDisplayedFps), allowHidden);
+        return;
+    }
     snapshot.showUnavailableMetrics = selectedHudDeviceModel_ &&
         selectedHudDeviceModel_->modelId == "msi.claw.bz2em";
     hudController_.Render(snapshot, allowHidden);
@@ -681,12 +692,17 @@ void App::StartProductionSampling()
     if (suspended_ || !HudVisible())
         return;
     productionTelemetry_.StartBaseSampling();
+    if (selectedHudDeviceModel_ &&
+        selectedHudDeviceModel_->capabilities.telemetrySource ==
+            clawhud::TelemetrySourcePolicy::DesktopLibre)
+        desktopTelemetry_.Start();
     gameSession_.EnsureRenderVerification();
     productionTelemetry_.StartFpsSampling();
 }
 
 void App::PauseProductionSamplingForSuspend()
 {
+    desktopTelemetry_.Stop();
     productionTelemetry_.StopSamplingTimersAndFps();
     gameSession_.StopRenderVerification(L"suspend", false);
     // Suspend is a transient gate: preserve the elevated EC helper so resume does
@@ -706,6 +722,7 @@ void App::CancelResumeRecovery()
 void App::StopProductionSampling(clawhud::SamplingStopCause cause,
     bool stopRenderVerification)
 {
+    desktopTelemetry_.Stop();
     productionTelemetry_.StopSamplingTimersAndFps();
     if (stopRenderVerification)
         gameSession_.StopRenderVerification();
@@ -715,6 +732,18 @@ void App::StopProductionSampling(clawhud::SamplingStopCause cause,
         productionTelemetry_.ReleaseEcHelper();
         productionTelemetry_.ReleaseA8AdlxPower();
     }
+}
+
+void App::HandleDesktopLibreTelemetryReady()
+{
+    desktopTelemetry_.AcknowledgeNotification();
+    if (!selectedHudDeviceModel_ ||
+        selectedHudDeviceModel_->capabilities.telemetrySource !=
+            clawhud::TelemetrySourcePolicy::DesktopLibre ||
+        !desktopTelemetry_.Active() || !hudController_.Enabled() || !HudVisible() ||
+        suspended_ || resumeRecoveryActive_ || exiting_)
+        return;
+    RenderProductionHud();
 }
 
 void App::SetHudVisibilityMode(clawhud::HudVisibilityMode mode)

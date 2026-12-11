@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace clawhud
 {
@@ -59,6 +60,7 @@ public:
         float opacityPercent = 100.0f,
         bool enablePresentStatisticsDiagnostics = false);
     HRESULT Render(const HudTelemetrySnapshot& snapshot, const HudRenderOptions& options);
+    HRESULT Render(const std::vector<HudTextRun>& runs, const HudRenderOptions& options);
     HRESULT Show();
     HRESULT Hide();
     HRESULT SetHudOpacity(float opacityPercent);

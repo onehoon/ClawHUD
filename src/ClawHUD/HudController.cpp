@@ -129,9 +129,17 @@ void HudController::Render(const HudTelemetrySnapshot& snapshot, bool allowHidde
     if (!enabled_ || !presentation_ ||
         (!allowHidden && !presentation_->Visible()))
         return;
+    Render(FormatHud(snapshot), allowHidden);
+}
+
+void HudController::Render(const std::vector<HudTextRun>& runs, bool allowHidden)
+{
+    if (!enabled_ || !presentation_ ||
+        (!allowHidden && !presentation_->Visible()))
+        return;
 
     const auto options = BuildRenderOptions();
-    const HRESULT hr = presentation_->Render(snapshot, options);
+    const HRESULT hr = presentation_->Render(runs, options);
     if (FAILED(hr))
     {
         if (!renderFailureLogged_)
